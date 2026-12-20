@@ -126,6 +126,7 @@ def test_constructs_every_checked_in_declarative_example() -> None:
         "dashboard.yaml": 13,
         "disk_usage.yaml": 14,
         "environment_browser.yaml": 13,
+        "farol.yaml": 45,
         "git_activity.yaml": 13,
         "hello.yaml": 4,
         "live_stream.yaml": 14,

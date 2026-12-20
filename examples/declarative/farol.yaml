@@ -1,0 +1,270 @@
+# Farol · live Linux instrument panel. Read the three programs before granting trust.
+# avui run examples/declarative/farol.yaml --trust trusted --theme sul --colors truecolor
+schema: avui.app/v1
+application: {name: Farol, id: org.avui.farol, profile: dashboard}
+
+providers:
+  pulse:
+    type: command
+    shell: false
+    argv:
+      - /usr/bin/bash
+      - --noprofile
+      - --norc
+      - -c
+      - |
+        set -euo pipefail
+        export LC_ALL=C PATH=/usr/bin:/bin
+        # The first eight /proc/stat counters already include guest time.
+        sample() {
+          read -r cpu user nice system idle wait irq soft steal rest < /proc/stat
+          total=$((user + nice + system + idle + wait + irq + soft + steal))
+          quiet=$((idle + wait))
+        }
+        sample
+        start=$total
+        resting=$quiet
+        sleep 0.25
+        sample
+        ticks=$((total - start))
+        (( ticks > 0 ))
+        busy=$((100 * (ticks - quiet + resting) / ticks))
+        read -r one five fifteen rest < /proc/loadavg
+        machine=$(uname -m)
+        [[ $machine =~ ^[a-zA-Z0-9_-]+$ ]]
+        IFS=. read -r seconds fraction < /proc/uptime
+        printf '{"busy":%d,"cpu":"%d%% busy   /   %s CPUs","platform":"GNU/Linux   %s","load":"%s    %s    %s","uptime":"%dd  %02dh  %02dm","clock":"%s"}\n' \
+          "$busy" "$busy" "$(nproc)" "$machine" "$one" "$five" "$fifteen" \
+          "$((seconds/86400))" "$((seconds/3600%24))" "$((seconds/60%60))" "$(date '+%H:%M:%S   %d.%m.%Y')"
+    parser: {kind: json}
+    interval: 2
+    jitter: 0
+    timeout: 1
+    stale_after: 6
+    max_output: 4096
+
+  capacity:
+    type: command
+    shell: false
+    argv:
+      - /usr/bin/bash
+      - --noprofile
+      - --norc
+      - -c
+      - |
+        set -euo pipefail
+        export LC_ALL=C PATH=/usr/bin:/bin
+        # Both producers emit bytes. Publish one JSON row with numeric and display fields.
+        { free -b | awk '$1=="Mem:" {print $2, $NF}'
+          df -B1 --output=size,used / | tail -n 1
+        } | awk '
+          NR==1 {ram=$1; used=$1-$2}
+          NR==2 && ram>0 && $1>0 {
+            gib=1073741824
+            printf "{\"memory\":%d,\"ram\":\"%.1f / %.1f GiB\",\"disk\":%d,\"root\":\"%.1f / %.1f GiB\"}\n",
+              100*used/ram, used/gib, ram/gib, 100*$2/$1, $2/gib, $1/gib
+          }'
+    parser: {kind: json}
+    interval: 5
+    jitter: 0
+    timeout: 2
+    stale_after: 15
+    max_output: 4096
+
+  census:
+    type: command
+    shell: false
+    argv:
+      - /usr/bin/bash
+      - --noprofile
+      - --norc
+      - -c
+      - |
+        set -euo pipefail
+        export LC_ALL=C PATH=/usr/bin:/bin
+        # Read only process state codes. No names, arguments or environment values.
+        ps -e -o state= | awk '
+          {n[$1]++}
+          END {
+            print "R Running", n["R"]+0
+            print "S Sleeping", n["S"]+0
+            print "I Idle", n["I"]+0
+            print "D Waiting", n["D"]+0
+            print "Z Zombie", n["Z"]+0
+          }'
+    parser: {kind: columns, names: [state, meaning, count]}
+    interval: 3
+    jitter: 0
+    timeout: 2
+    stale_after: 9
+    max_output: 4096
+
+models:
+  busy: {type: scalar, value_type: float, value: 0}
+  memory: {type: scalar, value_type: float, value: 0}
+  disk: {type: scalar, value_type: float, value: 0}
+  states:
+    type: table
+    key: state
+    columns:
+      - {key: state, name: Code, type: string, width: "cells(9)"}
+      - {key: meaning, name: State, type: string, width: "fr(1)"}
+      - {key: count, name: Tasks, type: string, width: "cells(10)"}
+    buffer: {capacity: 8, eviction: drop-oldest}
+
+bindings:
+  - {id: utilization, source: provider:pulse, target: model:busy, type: number, transform: ["value[0].busy"], validate: {min: 0, max: 100}}
+  - {id: cores, source: provider:pulse, target: widget:cpu-text.text, type: string, transform: ["value[0].cpu"]}
+  - {id: os, source: provider:pulse, target: widget:os.text, type: string, transform: ["value[0].platform"]}
+  - {id: time, source: provider:pulse, target: widget:clock.text, type: string, transform: ["value[0].clock"]}
+  - {id: averages, source: provider:pulse, target: widget:load.text, type: string, transform: ["value[0].load"]}
+  - {id: since, source: provider:pulse, target: widget:uptime.text, type: string, transform: ["value[0].uptime"]}
+  - {id: ram-ratio, source: provider:capacity, target: model:memory, type: number, transform: ["value[0].memory"], validate: {min: 0, max: 100}}
+  - {id: ram-text, source: provider:capacity, target: widget:ram-text.text, type: string, transform: ["value[0].ram"]}
+  - {id: disk-ratio, source: provider:capacity, target: model:disk, type: number, transform: ["value[0].disk"], validate: {min: 0, max: 100}}
+  - {id: root-text, source: provider:capacity, target: widget:disk-text.text, type: string, transform: ["value[0].root"]}
+  - {id: processes, source: provider:census, target: model:states, merge: replace}
+
+commands:
+  quit: {command: command:app.quit}
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+
+# The same tags drive the palette and the CLI's explain-layout filters.
+themes:
+  - name: sul
+    styles:
+      glyphs: {requested: light, sets: [ascii, light]}
+      defaults: {fg: {r: 230, g: 235, b: 255}, bg: {r: 14, g: 20, b: 46}}
+      rules:
+        - {selector: ".strip", style: {fg: {r: 19, g: 25, b: 57}, bg: {r: 255, g: 185, b: 70}, attrs: [bold]}}
+        - {selector: ".sol", style: {fg: {r: 255, g: 201, b: 86}, attrs: [bold]}}
+        - {selector: ".pitanga", style: {fg: {r: 255, g: 120, b: 101}, attrs: [bold]}}
+        - {selector: ".lago", style: {fg: {r: 74, g: 232, b: 213}, attrs: [bold]}}
+        - {selector: ".ceu", style: {fg: {r: 138, g: 169, b: 255}}}
+        - {selector: ".uva", style: {fg: {r: 207, g: 157, b: 255}, attrs: [bold]}}
+        - {selector: ".sky", style: {fg: {r: 255, g: 203, b: 88}, bg: {r: 80, g: 57, b: 143}}}
+        - {selector: ".dusk", style: {fg: {r: 255, g: 227, b: 131}, bg: {r: 208, g: 80, b: 114}}}
+        - {selector: ".hills", style: {fg: {r: 26, g: 33, b: 78}, bg: {r: 255, g: 155, b: 72}}}
+        - {selector: ".water", style: {fg: {r: 255, g: 201, b: 93}, bg: {r: 29, g: 104, b: 153}}}
+        - {selector: ".wave", style: {fg: {r: 81, g: 208, b: 219}, bg: {r: 27, g: 62, b: 123}}}
+
+views:
+  main:
+    focus: state-table
+    children:
+      - type: stack
+        id: farol
+        tracks: ["cells(1)", "cells(8)", "cells(7)", fill, "cells(1)"]
+        children:
+          - type: status-bar
+            id: masthead
+            tags: [strip]
+            fields:
+              - {id: logo, text: "  ◈   A V U I     /     F A R O L", width: flex}
+              - {id: system, text: "GNU • LINUX     01  ", width: auto, align: right}
+          - type: stack
+            axis: horizontal
+            id: horizon
+            tracks: ["cells(40)", fill]
+            gap: 2
+            children:
+              - type: stack
+                id: guaiba
+                tags: [landscape]
+                children:
+                  - {type: label, id: sky, tags: [scene, sky], text: "     ✦            ·          ▄▄▄▄    ✧  "}
+                  - {type: label, id: sun, tags: [scene, sky], text: "  ·      ⌁                ▄████████▄    "}
+                  - {type: label, id: chimney, tags: [scene, dusk], text: "         ▌       ⌁        ██████████    "}
+                  - {type: label, id: sunset, tags: [scene, dusk], text: "         ▌          ▄▄    ▀████████▀    "}
+                  - {type: label, id: shore, tags: [scene, hills], text: "  ▄▄   ▄▄█▄▄   ▄▄ ▄███▄ ▄▄▄  ▀▀▀▀  ▄▄▄  "}
+                  - {type: label, id: city, tags: [scene, hills], text: "████████████████████████████████████████"}
+                  - {type: label, id: ripples, tags: [scene, water], text: "   ▬         ─      ▬      ▀▀ ▀▀▀    ─  "}
+                  - {type: label, id: waves, tags: [scene, wave], text: "     ───   ▬▬    ──    ▬     ────   ▬   "}
+              - type: stack
+                id: forecast
+                children:
+                  - {type: label, id: city-name, tags: [ceu], text: "LOCAL TIME   /   DD.MM.YYYY"}
+                  - {type: label, id: clock, tags: [reading, sol], text: "waiting for /proc/stat"}
+                  - {type: label, id: load-title, tags: [ceu], text: "LOAD AVERAGE      1m  /  5m  /  15m"}
+                  - {type: label, id: load, tags: [reading, lago], text: "···"}
+                  - {type: label, id: age-title, tags: [ceu], text: "UPTIME"}
+                  - {type: label, id: uptime, tags: [reading, uva], text: "···"}
+                  - {type: label, id: system-title, tags: [ceu], text: "PLATFORM"}
+                  - {type: label, id: os, tags: [reading, pitanga], text: "···"}
+          - type: stack
+            id: meters
+            axis: horizontal
+            gap: 1
+            tracks: ["fr(1)", "fr(1)", "fr(1)"]
+            children:
+              - type: frame
+                id: cpu-card
+                tags: [instrument, pitanga]
+                title: "01   CPU"
+                padding: 1
+                children:
+                  - type: stack
+                    id: cpu-group
+                    gap: 1
+                    children:
+                      - {type: label, id: cpu-text, tags: [reading], text: "sampling CPU…"}
+                      - {type: progress-bar, id: cpu-bar, tags: [meter, pitanga], model: model:busy, formatter: percent}
+              - type: frame
+                id: ram-card
+                tags: [instrument, lago]
+                title: "02   RAM"
+                padding: 1
+                children:
+                  - type: stack
+                    id: ram-group
+                    gap: 1
+                    children:
+                      - {type: label, id: ram-text, tags: [reading], text: "reading free…"}
+                      - {type: progress-bar, id: ram-bar, tags: [meter, lago], model: model:memory, formatter: percent}
+              - type: frame
+                id: disk-card
+                tags: [instrument, sol]
+                title: "03   ROOT   /"
+                padding: 1
+                children:
+                  - type: stack
+                    id: disk-group
+                    gap: 1
+                    children:
+                      - {type: label, id: disk-text, tags: [reading], text: "reading df…"}
+                      - {type: progress-bar, id: disk-bar, tags: [meter, sol], model: model:disk, formatter: percent}
+          - type: stack
+            axis: horizontal
+            id: details
+            gap: 1
+            tracks: ["fr(1)", "fr(1)"]
+            children:
+              - type: frame
+                id: census-card
+                tags: [uva]
+                title: " 04   PROCESS STATES "
+                footer: " ps   /   five states "
+                padding: 1
+                children:
+                  - {type: table, id: state-table, tags: [reading, tasks], model: model:states, row_key: state, header: true, selection: row, zebra: true}
+              - type: frame
+                id: legend
+                tags: [ceu]
+                title: " 05   SIGNALS "
+                padding: 1
+                children:
+                  - type: stack
+                    id: legend-lines
+                    children:
+                      - {type: label, id: pulse-tip, tags: [pitanga, hint], text: "◆  02s    CPU · 250 ms sample"}
+                      - {type: label, id: census-tip, tags: [uva, hint], text: "◆  03s    ps · process states"}
+                      - {type: label, id: ram-tip, tags: [lago, hint], text: "◆  05s    free · total − available"}
+                      - {type: label, id: disk-tip, tags: [sol, hint], text: "◆  05s    df · used / total"}
+                      - {type: label, id: keys, tags: [ceu], text: "↑ ↓   Explore the process table"}
+          - type: status-bar
+            id: end
+            tags: [strip]
+            fields:
+              - {id: place, text: "  GUAÍBA    ◇    PORTO ALEGRE     /     30° S  51° W", width: flex}
+              - {id: quit, text: "Ctrl+X  quit  ", width: auto, align: right}

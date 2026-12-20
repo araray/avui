@@ -100,6 +100,7 @@ def test_constructs_every_checked_declarative_application() -> None:
         "dashboard.yaml": 6,
         "disk_usage.yaml": 5,
         "environment_browser.yaml": 4,
+        "farol.yaml": 14,
         "git_activity.yaml": 3,
         "hello.yaml": 1,
         "live_stream.yaml": 6,
