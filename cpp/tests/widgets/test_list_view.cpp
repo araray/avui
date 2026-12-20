@@ -2,11 +2,13 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -18,7 +20,9 @@
 
 #include <avui/control/audit.hpp>
 #include <avui/focus/focus_manager.hpp>
+#include <avui/persistence/export.hpp>
 #include <avui/render/canvas.hpp>
+#include <avui/runtime/executor.hpp>
 #include <avui/runtime/scheduler.hpp>
 #include <avui/widget/widget_tree.hpp>
 #include <avui/widgets/list_view.hpp>
@@ -66,6 +70,18 @@ std::string read_file(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(input),
             std::istreambuf_iterator<char>()};
+}
+
+std::size_t export_temporary_count(const std::filesystem::path& target) {
+    const std::string prefix = "." + target.filename().string() + ".tmp-";
+    std::size_t count = 0;
+    for (const auto& entry :
+         std::filesystem::directory_iterator(target.parent_path())) {
+        if (entry.path().filename().string().rfind(prefix, 0) == 0) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 template <typename Predicate>
@@ -559,14 +575,22 @@ TEST_F(ListViewFixture, ExportUsesFilteredSortedViewAndHandlersDetach) {
          {"scope", "export-what-I-see"}},
         context);
     ASSERT_EQ(result.status, commands::CommandStatus::Pending);
-    std::optional<commands::CommandResult> terminal;
+    // The export worker writes with fsync, so its completion can miss the
+    // drain window below (AV-04) and arrive during fixture teardown instead,
+    // when the export controller's destructor completes the pending command
+    // through this still-registered observer. The result slot must therefore
+    // be held by shared ownership: a reference to this scope would dangle
+    // the moment the test body returns (AV-01).
+    const auto terminal =
+        std::make_shared<std::optional<commands::CommandResult>>();
     ASSERT_TRUE(commands.observe_pending(
         result.correlation_id,
-        [&terminal](const commands::CommandResult& completed) {
-            terminal = completed;
+        [terminal](const commands::CommandResult& completed) {
+            *terminal = completed;
         }));
-    ASSERT_TRUE(drain_until(queue, [&terminal] { return terminal.has_value(); }));
-    ASSERT_EQ(terminal->status, commands::CommandStatus::Completed);
+    ASSERT_TRUE(
+        drain_until(queue, [terminal] { return terminal->has_value(); }));
+    ASSERT_EQ((*terminal)->status, commands::CommandStatus::Completed);
     const nlohmann::json records = nlohmann::json::parse(read_file(destination));
     ASSERT_EQ(records.size(), 3u);
     EXPECT_EQ(records[0]["label"], "date");
@@ -584,6 +608,114 @@ TEST_F(ListViewFixture, ExportUsesFilteredSortedViewAndHandlersDetach) {
     queue.drain();
     EXPECT_FALSE(commands.is_enabled("list.cursor_move", context));
     detached.reset();
+}
+
+// AV-01 regression: an export whose worker completion cannot arrive inside
+// the test body must still reach a safe terminal state when the owning
+// widget is torn down. The single executor thread is pinned by a blocker
+// task, so the export stays pending until teardown — deterministic, no
+// timing luck. The observer keeps its result slot alive by shared
+// ownership, so the teardown-time delivery (controller destructor cancels
+// the operation and completes the pending command) writes valid memory
+// instead of a dead stack slot.
+TEST(ListViewExport, DelayedCompletionPastTeardownDeliversTerminalSafely) {
+    const auto executor = std::make_shared<ThreadExecutor>(1, 8);
+    // Shared blocker state: the worker thread outlives this scope on a
+    // failed-assertion path, so it must never reference locals by
+    // reference. The handshake is condition-variable exact; the wait
+    // bounds only guard against a lost release.
+    struct BlockerState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool started = false;
+        bool release = false;
+    };
+    const auto blocker = std::make_shared<BlockerState>();
+    ASSERT_TRUE(executor->try_submit([blocker] {
+        std::unique_lock<std::mutex> lock(blocker->mutex);
+        blocker->started = true;
+        blocker->cv.notify_all();
+        (void)blocker->cv.wait_for(lock, std::chrono::seconds(20),
+                                   [&] { return blocker->release; });
+    }));
+    {
+        std::unique_lock<std::mutex> lock(blocker->mutex);
+        ASSERT_TRUE(blocker->cv.wait_for(lock, std::chrono::seconds(10),
+                                        [&] { return blocker->started; }));
+    }
+
+    persistence::ExportService exports(executor);
+    control::AuditLog audit;
+    Queue queue;
+    VirtualClock clock;
+    Scheduler scheduler{clock, queue};
+    std::uint64_t sequence = 0;
+    EventEmitter emitter{[&sequence] { return ++sequence; }, clock,
+                         "list-view-export-teardown-test"};
+    commands::CommandRegistry commands{emitter};
+    // The model must be declared before the tree: reverse declaration
+    // order frees the tree first, so the ListView unsubscribes while the
+    // model still lives.
+    data::KeyedListModel model("items", "id");
+    model.replace_all({record("a", "apple"), record("b", "banana")});
+    WidgetTree::Config tree_config;
+    tree_config.queue = &queue;
+    tree_config.scheduler = &scheduler;
+    tree_config.commands = &commands;
+    tree_config.exports = &exports;
+    tree_config.operator_audit = &audit;
+    auto tree = std::make_unique<WidgetTree>(std::move(tree_config));
+    ListView& mounted = static_cast<ListView&>(tree->mount_root(
+        std::make_unique<ListView>(config("list"), model)));
+    queue.drain();
+    const std::string target_address = mounted.address();
+
+    const std::filesystem::path destination = export_path("teardown.json");
+    commands::CommandContext context;
+    context.target = &mounted;
+    const commands::CommandResult result = commands.invoke(
+        "model.export",
+        {{"format", "json"},
+         {"destination", destination.string()},
+         {"scope", "export-all"}},
+        context);
+    ASSERT_EQ(result.status, commands::CommandStatus::Pending);
+    const auto terminal =
+        std::make_shared<std::optional<commands::CommandResult>>();
+    ASSERT_TRUE(commands.observe_pending(
+        result.correlation_id,
+        [terminal](const commands::CommandResult& completed) {
+            *terminal = completed;
+        }));
+
+    // Teardown with the export still pending: ~WidgetTree drops the
+    // mounted ListView, whose export controller cancels the operation and
+    // must deliver the terminal result through the still-live registry.
+    tree.reset();
+    queue.drain();
+    ASSERT_TRUE(terminal->has_value());
+    EXPECT_EQ((*terminal)->status, commands::CommandStatus::Failed);
+    EXPECT_NE((*terminal)->error.find("unmounted"), std::string::npos);
+    EXPECT_EQ(commands.pending_count(), 0u);
+    const auto records = audit.records();
+    ASSERT_FALSE(records.empty());
+    EXPECT_EQ(records.back().event, "data.export");
+    EXPECT_EQ(records.back().status, "failed");
+    EXPECT_EQ(records.back().target, target_address);
+    EXPECT_FALSE(std::filesystem::exists(destination));
+
+    // The queued export still runs once the blocker releases: the
+    // cancellation set at teardown must keep the destination absent and
+    // remove the writer's temporary file.
+    {
+        std::lock_guard<std::mutex> lock(blocker->mutex);
+        blocker->release = true;
+    }
+    blocker->cv.notify_all();
+    executor->shutdown();
+    exports.close();
+    EXPECT_FALSE(std::filesystem::exists(destination));
+    EXPECT_EQ(export_temporary_count(destination), 0u);
 }
 
 TEST_F(ListViewFixture, AccessibilityUsesLogicalPositionsNotFragments) {
