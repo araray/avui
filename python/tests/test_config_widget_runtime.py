@@ -17,7 +17,7 @@ from avui.config import (
     instantiate_widget_forest,
     load_fully_validated_app,
 )
-from avui.core import Lifecycle
+from avui.core import Lifecycle, Size
 from avui.data import MergePolicy, StreamModel
 from avui.layout import Axis, DockEdge
 from avui.widget import Widget, WidgetConfig, WidgetRegistry
@@ -378,3 +378,37 @@ views:
     )
     with pytest.raises(RuntimeConstructionError, match=message):
         _forest(_plan(path))
+
+def test_instance_style_scope_and_measurement_bounds(tmp_path: Path) -> None:
+    path = tmp_path / "appearance.yaml"
+    path.write_text(
+        """
+schema: avui.app/v1
+application: {name: Style, id: com.example.avui, profile: trusted}
+themes:
+  - name: custom
+    styles: {defaults: {bg: {n: 5}}}
+views:
+  main:
+    children:
+      - type: label
+        id: title
+        text: Trama
+        style: {fg: {n: 2}, attrs: [bold]}
+        constraints: {width: "cells(15)", min_height: 1}
+        theme: theme:custom
+""",
+        encoding="utf-8",
+    )
+    plan = _plan(path)
+    _, forest = _forest(plan)
+    title = forest.find("title")
+    assert title is not None and title.measure(Size(80, 8)).width == 15
+    assert title.instance_style is not None
+    scope = title.theme_scope()
+    assert scope is not None and scope.name == "custom"
+    config = plan.value["widgets"][0]["config"]
+    for limits in ({"width": 15, "max_width": 3}, {"min_height": "fill"}):
+        config["constraints"] = limits
+        with pytest.raises(RuntimeConstructionError, match="constraints"):
+            _forest(plan)

@@ -8,6 +8,8 @@
 #include <utility>
 
 #include <avui/layout/units.hpp>
+#include <avui/style/theme.hpp>
+#include <avui/tags/predicate.hpp>
 #include <avui/widgets/choice_surfaces.hpp>
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/dialog.hpp>
@@ -717,6 +719,132 @@ void apply_progress_properties(Widget& widget, const json& config,
     assign("clamp_policy");
 }
 
+void configure_constraints(WidgetConfig& widget, const json& config,
+                           std::string_view id, std::string_view object_path) {
+    if (!config.contains("constraints")) {
+        return;
+    }
+    const auto& limits = config.at("constraints");
+    const auto path = child_path(object_path, "constraints");
+    static const std::set<std::string> names = {
+        "width", "height", "min_width", "min_height", "max_width", "max_height"};
+    if (!limits.is_object()) {
+        fail(id, path, "constraints must be an object");
+    }
+    for (auto entry = limits.begin(); entry != limits.end(); ++entry) {
+        if (!names.count(entry.key())) {
+            fail(id, child_path(path, entry.key()), "unknown widget constraint");
+        }
+    }
+    const auto cells = [&](const std::string& key, std::int32_t fallback) {
+        if (!limits.contains(key)) {
+            return fallback;
+        }
+        const auto& value = limits.at(key);
+        if (value.is_number_integer() && value >= 0 && value <= layout::kMaxCellsValue) {
+            return value.get<std::int32_t>();
+        }
+        if (value.is_string()) {
+            try {
+                const auto length = layout::length_from_json(value);
+                if (length.kind == layout::LengthKind::Cells) {
+                    return length.value;
+                }
+            } catch (const layout::UnitError& error) {
+                fail(id, child_path(path, key), error.what());
+            }
+        }
+        fail(id, child_path(path, key), "expected nonnegative cells or cells(n)");
+    };
+    const auto bounds = [&](const std::string& axis, std::int32_t& minimum,
+                            std::int32_t& maximum) {
+        minimum = cells("min_" + axis, minimum);
+        maximum = cells("max_" + axis, maximum);
+        if (limits.contains(axis)) {
+            const auto fixed = cells(axis, 0);
+            minimum = std::max(minimum, fixed);
+            maximum = std::min(maximum, fixed);
+        }
+        if (minimum > maximum) {
+            fail(id, child_path(path, axis), "conflicting widget constraints");
+        }
+    };
+    bounds("width", widget.min_size.width, widget.max_size.width);
+    bounds("height", widget.min_size.height, widget.max_size.height);
+}
+
+using ThemeCache = std::map<std::string, std::shared_ptr<const style::CompiledTheme>>;
+
+void configure_appearance(Widget& widget, const json& config, const json& plan,
+                          std::string_view id, std::string_view path,
+                          const tags::TypeRegistry& types, ThemeCache& themes) {
+    const auto compile = [&](const std::string& name, json data,
+                             const std::string& member) {
+        const auto location = child_path(path, member);
+        try {
+            data["schema"] = std::string(style::Theme::kSchema);
+            data["name"] = name;
+            if (!data.contains("version")) {
+                data["version"] = "1.0.0";
+            }
+            auto result = style::compile_theme(style::Theme::from_json(data), &types);
+            if (!result.ok()) {
+                fail(id, location, result.diagnostics.empty()
+                    ? "invalid theme" : result.diagnostics.front().message);
+            }
+            return std::move(*result.theme);
+        } catch (const RuntimeConstructionError&) {
+            throw;
+        } catch (const std::exception& error) {
+            fail(id, location, error.what());
+        }
+    };
+    if (config.contains("theme")) {
+        std::string name = required_string(config, "theme", id, path);
+        if (name.rfind("theme:", 0) == 0) {
+            name.erase(0, 6);
+        }
+        if (!themes.count(name)) {
+            if (plan.contains("declarations") && plan.at("declarations").contains("themes")) {
+                for (const auto& item : plan.at("declarations").at("themes")) {
+                    if (!item.is_object() || item.value("name", "") != name ||
+                        item.contains("path")) {
+                        continue;
+                    }
+                    json data = item.value("styles", json::object());
+                    for (const auto* key : {"tokens", "version"}) {
+                        if (item.contains(key)) {
+                            data[key] = item.at(key);
+                        }
+                    }
+                    themes.emplace(name, std::make_shared<style::CompiledTheme>(
+                        compile(name, std::move(data), "theme")));
+                    break;
+                }
+            }
+            if (!themes.count(name)) {
+                fail(id, child_path(path, "theme"), "expected a declared inline theme");
+            }
+        }
+        widget.set_theme_scope(themes.at(name));
+    }
+    if (config.contains("style")) {
+        const auto& patch = config.at("style");
+        if (!patch.is_object()) {
+            fail(id, child_path(path, "style"), "style must be an object");
+        }
+        for (auto it = patch.begin(); it != patch.end(); ++it) {
+            if (it.key() != "fg" && it.key() != "bg" && it.key() != "attrs") {
+                fail(id, child_path(path, "style"), "expected fg, bg or attrs");
+            }
+        }
+        if (!patch.empty()) {
+            widget.set_instance_style(compile("instance", {{"defaults", patch}}, "style").defaults);
+        }
+    }
+}
+
+
 void apply_widget_config(Widget& widget, const json& config,
                          std::string_view type, std::string_view widget_id,
                          std::string_view object_path, bool injected_model) {
@@ -726,28 +854,7 @@ void apply_widget_config(Widget& widget, const json& config,
     std::set<std::string> consumed = {"children", "classes", "id",
                                       "slots",    "tags",    "type"};
 
-    if (config.contains("constraints")) {
-        if (!config.at("constraints").is_object() ||
-            !config.at("constraints").empty()) {
-            fail(widget_id, child_path(object_path, "constraints"),
-                 "non-empty declarative constraints have no specified live "
-                 "shape in avui.app/v1");
-        }
-        consumed.insert("constraints");
-    }
-    if (config.contains("style")) {
-        if (!config.at("style").is_object() || !config.at("style").empty()) {
-            fail(widget_id, child_path(object_path, "style"),
-                 "non-empty instance style has no specified live shape in "
-                 "avui.app/v1");
-        }
-        consumed.insert("style");
-    }
-    if (config.contains("theme")) {
-        fail(widget_id, child_path(object_path, "theme"),
-             "per-widget theme selection is not a live Widget contract");
-    }
-
+    consumed.insert({"constraints", "style", "theme"});
     apply_special_config(widget, config, type, widget_id, object_path,
                          injected_model, consumed);
     if (type == "progress-bar") {
@@ -1063,6 +1170,13 @@ RuntimeWidgetForest instantiate_widget_forest(const ConstructionPlan& plan,
         fail({}, "/widgets", "construction plan widgets must be an array");
     }
 
+    ThemeCache themes;
+    tags::TypeRegistry types;
+    for (const auto& name : registry.names()) {
+        if (const auto* entry = registry.lookup(name)) {
+            (void)types.register_type(entry->type_name);
+        }
+    }
     std::map<std::string, RuntimeView*> views_by_id;
     std::map<std::string, std::vector<std::string>> expected_roots;
     result.views_.reserve(views->size());
@@ -1141,6 +1255,7 @@ RuntimeWidgetForest instantiate_widget_forest(const ConstructionPlan& plan,
                  "planned widget config must be an object");
         }
         WidgetConfig config;
+        configure_constraints(config, *config_value, id, object_path);
         config.id = id;
         config.id_provenance = tags::Provenance::Config;
         config.type_name = registration->type_name;
@@ -1178,6 +1293,8 @@ RuntimeWidgetForest instantiate_widget_forest(const ConstructionPlan& plan,
                      registration->type_name + "'");
         }
         try {
+            configure_appearance(*widget, *config_value, plan.value, id, object_path,
+                                 types, themes);
             apply_widget_config(*widget, *config_value, type, id, object_path,
                                 injected_model);
             if (services.builder_persistence != nullptr) {

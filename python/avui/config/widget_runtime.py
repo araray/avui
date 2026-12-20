@@ -19,8 +19,9 @@ from avui.data import (
     TableModel,
     TreeModel,
 )
-from avui.layout import Axis, DockEdge, Length, length_from_json
-from avui.tags import Provenance, Tag, TagAssignment
+from avui.layout import MAX_CELLS_VALUE, Axis, DockEdge, Length, LengthKind, length_from_json
+from avui.style import CompiledTheme, Theme, compile_theme
+from avui.tags import Provenance, Tag, TagAssignment, TypeRegistry
 from avui.widget import Widget, WidgetConfig, WidgetRegistry
 from avui.widgets import (
     CommandPalette,
@@ -902,6 +903,91 @@ def _apply_progress_properties(
         consumed.add(name)
 
 
+def _constraint_sizes(
+    config: Mapping[str, Any], widget_id: str, path: str
+) -> tuple[Size, Size]:
+    limits = _object(config.get("constraints", {}), widget_id, path, "constraints")
+    allowed = {"width", "height", "min_width", "min_height", "max_width", "max_height"}
+    unknown = set(limits) - allowed
+    if unknown:
+        _fail(widget_id, f"{path}/{min(unknown)}", "unknown widget constraint")
+
+    def cells(key: str, fallback: int) -> int:
+        if key not in limits:
+            return fallback
+        value = limits[key]
+        if type(value) is int and 0 <= value <= MAX_CELLS_VALUE:
+            return value
+        try:
+            length = length_from_json(value)
+            if length.kind is LengthKind.CELLS:
+                return length.value
+        except (ValueError, TypeError, RuntimeError):
+            pass
+        _fail(widget_id, f"{path}/{key}", "expected nonnegative cells or cells(n)")
+
+    def bounds(axis: str) -> tuple[int, int]:
+        lower = cells("min_" + axis, 0)
+        upper = cells("max_" + axis, MAX_CELLS_VALUE)
+        if axis in limits:
+            fixed = cells(axis, 0)
+            lower, upper = max(lower, fixed), min(upper, fixed)
+        if lower > upper:
+            _fail(widget_id, f"{path}/{axis}", "conflicting widget constraints")
+        return lower, upper
+
+    left, right = bounds("width")
+    top, bottom = bounds("height")
+    return Size(left, top), Size(right, bottom)
+
+
+def _inline_appearance(
+    widget: Widget,
+    config: Mapping[str, Any],
+    widget_id: str,
+    path: str,
+    declarations: Mapping[str, Any],
+    types: TypeRegistry,
+    themes: dict[str, CompiledTheme],
+) -> None:
+    def compile_inline(name: str, data: dict[str, Any], member: str) -> CompiledTheme:
+        try:
+            result = compile_theme(Theme.from_json({
+                **data, "name": name, "schema": Theme.SCHEMA,
+                "version": data.get("version", "1.0.0"),
+            }), types)
+        except (ValueError, TypeError, RuntimeError) as exc:
+            _fail(widget_id, f"{path}/{member}", str(exc))
+        if result.theme is None:
+            _fail(widget_id, f"{path}/{member}", "; ".join(d.message for d in result.diagnostics))
+        return result.theme
+
+    if "theme" in config:
+        ref = _required_string(config, "theme", widget_id, path)
+        name = ref.removeprefix("theme:")
+        if name not in themes:
+            candidate = next((
+                t for t in declarations.get("themes", [])
+                if isinstance(t, dict) and t.get("name") == name
+            ), None)
+            if candidate is None or "path" in candidate:
+                _fail(widget_id, f"{path}/theme", "expected a declared inline theme")
+            data = dict(_object(candidate.get("styles", {}), widget_id, f"{path}/theme", "styles"))
+            for key in ("version", "tokens"):
+                if key in candidate:
+                    data[key] = candidate[key]
+            themes[name] = compile_inline(name, data, "theme")
+        widget.set_theme_scope(themes[name])
+    if "style" in config:
+        patch = _object(config["style"], widget_id, f"{path}/style", "style")
+        if set(patch) - {"fg", "bg", "attrs"}:
+            _fail(widget_id, f"{path}/style", "expected fg, bg or attrs")
+        if patch:
+            widget.set_instance_style(
+                compile_inline("instance", {"defaults": patch}, "style").defaults
+            )
+
+
 def _apply_widget_config(
     widget: Widget,
     config: Mapping[str, Any],
@@ -911,24 +997,7 @@ def _apply_widget_config(
     injected: bool,
 ) -> None:
     consumed = {"children", "classes", "id", "slots", "tags", "type"}
-    for member, detail in (
-        (
-            "constraints",
-            "non-empty declarative constraints have no specified live shape in avui.app/v1",
-        ),
-        ("style", "non-empty instance style has no specified live shape in avui.app/v1"),
-    ):
-        if member in config:
-            value = config[member]
-            if not isinstance(value, dict) or value:
-                _fail(widget_id, f"{object_path}/{member}", detail)
-            consumed.add(member)
-    if "theme" in config:
-        _fail(
-            widget_id,
-            f"{object_path}/theme",
-            "per-widget theme selection is not a live Widget contract",
-        )
+    consumed.update({"constraints", "style", "theme"})
     _apply_special_config(
         widget, config, type_name, widget_id, object_path, injected, consumed
     )
@@ -973,6 +1042,7 @@ def instantiate_widget_forest(
             result,
             raw_views,
             raw_widgets,
+            value.get("declarations", {}),
             selected_registry,
             models,
             builder_persistence,
@@ -993,10 +1063,17 @@ def _populate_widget_forest(
     result: RuntimeWidgetForest,
     raw_views: list[Any],
     raw_widgets: list[Any],
+    declarations: Mapping[str, Any],
     selected_registry: WidgetRegistry,
     models: ModelRegistry | None,
     builder_persistence: Mapping[str, Mapping[str, JsonValue]] | None,
 ) -> None:
+    types = TypeRegistry()
+    for name in selected_registry.names:
+        registered = selected_registry.lookup(name)
+        if registered is not None:
+            types.register_type(registered.type_name)
+    themes: dict[str, CompiledTheme] = {}
     views_by_id: dict[str, RuntimeView] = {}
     expected_roots: dict[str, list[str]] = {}
     for index, raw in enumerate(raw_views):
@@ -1053,7 +1130,10 @@ def _populate_widget_forest(
         focusable = planned.get("focusable", False)
         if type(focusable) is not bool:
             _fail(identifier, plan_path, "planned focusable must be a boolean")
+        min_size, max_size = _constraint_sizes(config, identifier, f"{object_path}/constraints")
         widget_config = WidgetConfig(
+            min_size=min_size,
+            max_size=max_size,
             id=identifier,
             id_provenance=Provenance.CONFIG,
             type_name=registration.type_name,
@@ -1084,6 +1164,7 @@ def _populate_widget_forest(
                 f"registered factory produced type spelling {widget.type_name!r} "
                 f"instead of {registration.type_name!r}",
             )
+        _inline_appearance(widget, config, identifier, object_path, declarations, types, themes)
         _apply_widget_config(
             widget, config, type_name, identifier, object_path, injected
         )

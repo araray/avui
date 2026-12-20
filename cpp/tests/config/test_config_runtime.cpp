@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <avui/config/runtime.hpp>
+#include <avui/style/theme.hpp>
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/canvas_widget.hpp>
 #include <avui/widgets/containers.hpp>
@@ -521,6 +522,38 @@ views:
     EXPECT_EQ(split->weights(), (std::vector<std::int32_t>{2, 1}));
     EXPECT_EQ(split->minima(), (std::vector<std::int32_t>{3, 4}));
     EXPECT_EQ(split->child_count(), 2u);
+}
+
+TEST(ConfigRuntime, AppliesLocalStyleScopedThemeAndIntrinsicConstraints) {
+    WidgetRegistry registry = builtins();
+    auto plan = plan_from(R"yaml(
+schema: avui.app/v1
+application: {name: Style, id: com.example.avui, profile: trusted}
+themes:
+  - name: custom
+    styles: {defaults: {bg: {n: 5}}}
+views:
+  main:
+    children:
+      - type: label
+        id: title
+        text: Trama
+        style: {fg: {n: 2}, attrs: [bold]}
+        constraints: {width: "cells(15)", min_height: 1}
+        theme: theme:custom
+)yaml");
+    auto forest = instantiate_widget_forest(plan, registry);
+    auto* title = forest.find("title");
+    ASSERT_NE(title, nullptr);
+    EXPECT_EQ(title->measure(Size{80, 8}).width, 15);
+    ASSERT_NE(title->instance_style(), nullptr);
+    ASSERT_NE(title->theme_scope(), nullptr);
+    EXPECT_EQ(title->theme_scope()->name, "custom");
+    auto& limits = plan.value["widgets"][0]["config"]["constraints"];
+    limits["max_width"] = 3;
+    EXPECT_THROW(instantiate_widget_forest(plan, registry), RuntimeConstructionError);
+    limits = {{"min_height", "fill"}};
+    EXPECT_THROW(instantiate_widget_forest(plan, registry), RuntimeConstructionError);
 }
 
 TEST(ConfigRuntime, RejectsEveryConfigMemberWithoutALiveAdapter) {
