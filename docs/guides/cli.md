@@ -1,24 +1,28 @@
 # CLI reference
 
-The complete command-line surface of the three standalone entry points:
+[![Pick a runner by what you need](../assets/diagrams/cli.svg)](../assets/diagrams/cli.png)
 
-- **`avui`** — the AVUI/Python console script (`avui.cli:main`). Full
-  command set.
-- **`avui-run`** — the AVUI/C++ native runner (build path
-  `build/cpp/avui-run`). The same stable command set, plus
-  `reset-terminal`; the flag-style legacy spellings (`run CONFIG
-  --explain-layout`, `--doctor`) are also accepted.
-- **`avui-test-golden`** — the golden-manifest tool
-  (`avui.testing.golden:main`), the explicit update flow for the
-  shared display-list corpus (AVUI-TEST-046/047); documented in its
-  own section below.
+The [Python parser](../../python/avui/cli.py) installs `avui`. The
+[native dispatcher](../../cpp/apps/cli/) builds as `avui-run`.
+Use the command names below after either executable unless marked otherwise.
+The [golden-manifest tool](#golden-manifest-tool-avui-test-golden) is installed
+by the Python package as a separate program.
 
-The first two implement the same contract (specification `docs/specs/
-07-declarative-cli.md`, Tables 8.10–8.11): the same commands, the same
-flag spellings, the same exit codes, and the same JSON shapes. Differences
-are noted below. The two optional tooling commands (`theme preview`,
-`avui new`) are `optional-capability` and not implemented in this tree —
-invoking either exits 2.
+### What changes when you redirect a stream
+
+| Invocation | Interactive terminal | Pipe or redirected file with normal TERM | `TERM=dumb` |
+|---|---|---|---|
+| `run CONFIG` | Owns terminal and activates the document | Exit 2 when acquisition requires a TTY | One plain frame |
+| `run CONFIG --render-once` | One static frame | One static frame | One static frame |
+| `run CONFIG --safe-mode` | Recovery report | Recovery report | Recovery report |
+| Python `record CONFIG PATH` | Live recording | Headless recording | Headless recording |
+| Native `record CONFIG PATH` | Headless recording | Headless recording | Headless recording |
+| `replay PATH` | Verify | Verify | Verify |
+
+Use explicit modes in scripts. `--render-once` keeps the initial text of
+a bound label. Recording `examples/hello.yaml` with input redirected captures
+a sample from the static provider. These two outputs answer different
+questions. See the [walkthrough](usage.md#headless-testing).
 
 ## Exit codes
 
@@ -52,7 +56,7 @@ Run flags (beyond the [document flags](#document-flags) below):
 | `--render-once` | Print one plain-text frame to stdout and exit 0; no terminal acquired, providers not activated |
 | `--safe-mode` | Print the static recovery summary (validity, application id, profile, classification, view/widget/provider/command/plugin counts); no execution, no terminal |
 | `--strict-stdio` | Fail on stdout/stderr writes while the terminal is active |
-| `--fps N` | Override target frame rate within backend bounds |
+| `--fps N` | Request an integer target of 1–120 frames per second |
 | `--theme NAME\|PATH` | Override the document's theme selection |
 | `--state PATH` | Override the primary snapshot path (backup/lock derive from it) |
 | `--no-persist` | Ignore and never write snapshot state |
@@ -65,7 +69,7 @@ Run flags (beyond the [document flags](#document-flags) below):
 | `--replay PATH` | Replay a recording instead of loading a document (see `replay`) |
 
 Incompatibilities are usage faults (exit 2): `--record` with `--replay`;
-`--record` with `--render-once`/`--safe-mode` or `TERM=dumb`; the
+`--record` with `--render-once` or `--safe-mode`; the
 crash-report/export-diagnostics flags outside `--safe-mode`; `--replay`
 with any document-loading flag.
 
@@ -140,16 +144,28 @@ and remediation. JSON schema `avui.doctor/v1` with a `checks` array.
 Never repairs anything. Exits 0 even when degraded (the report is the
 product); exit 2 only for output faults.
 
-### `avui record CONFIG PATH [--force] [--format {text,json}]`
+### `avui record CONFIG PATH [run options] [--force] [--format json]`
 
-Run the document interactively while capturing the deterministic recording
-stream (display lists plus clock/input/provider/semantic streams) to PATH.
-Exactly equivalent to `avui run CONFIG --record PATH`. Requires a real
-terminal. `--force` confirms overwriting an existing target; without it an
-existing PATH is refused (exit 2). On success the metadata is printed —
-JSON (`recording_schema: avui.record/v1`, application identity,
-configuration digest, `reconstructable`, `redaction_applied`, `truncated`,
-stream counts) or the text summary with counts and the redaction line.
+Both `record CONFIG PATH` and `run CONFIG --record PATH` select capture.
+Choose a fresh path. `record --force` authorizes replacement. With an
+existing file and no force, Python prompts on interactive streams and refuses
+unattended replacement. The [record parser and overwrite gate](../../python/avui/cli_recording.py)
+also check incompatible flags. Use a dedicated `record` invocation for
+overwrite control.
+
+- Python switches to headless capture if either stream is redirected or
+  `TERM=dumb`. For a live keyboard trace, keep both streams attached.
+- The shipped [native entry point](../../cpp/apps/cli/main.cpp) installs
+  [the headless runner](../../cpp/src/cli/recording_adapter.cpp). An embedding
+  host can install a different hook.
+- Use `--fps 24` to record at a requested rate. `--fps 121` is a usage
+  error in both engines. Replay consumes the recorded timeline. Supplying
+  `--fps` to `run --replay` is rejected.
+- Check counts, redaction, truncation and reconstruction metadata before
+  distributing a recording. A one-frame capture can be valid without any
+  input events.
+
+[![Capture, store, reconstruct and compare a frame](../assets/diagrams/record.svg)](../assets/diagrams/record.png)
 
 ### `avui replay PATH [--replay-mode {auto,stored,reconstruct}] [--interactive] [--trust STANCE] [--ascii] [--colors TIER] [--format {text,json}]`
 
@@ -219,10 +235,20 @@ Emit a published generated artifact: the application JSON Schema
 `avui.app/v1`), the profile capability matrix (`--kind profiles`,
 `avui.profiles/v1`), or the lint catalog (`--kind lints`, `avui.lints/v1`).
 
+### `avui profile --format json` (Python)
+
+Print the runtime capability profile without acquiring the terminal.
+Look for the backend list, bounded queues and the build identity. A local
+source build can report a null identity. The native CLI rejects this
+subcommand. For a document, inspect `capability_profile` in native
+`inspect CONFIG --format json`. The option `--profile NAME` instead requests
+a document profile and is subject to trust checks.
+
 ### `avui version [--format {text,json}]`
 
 Print tool and artifact versions: the tool version, the three schema
-identifiers, and the ABI status. JSON schema `avui.version/v1`:
+identifiers, and the ABI status. Selected fields of `avui.version/v1` are shown below. Python also
+reports build identity and release qualification information.
 
 ```json
 {
@@ -246,8 +272,11 @@ descriptor is a terminal. See [`docs/crash_recovery.md`](../crash_recovery.md).
 
 ## Document flags
 
-Shared by the commands that load a document (`run`, `validate`/`check`,
-`inspect`, `reload` where noted):
+In the Python parser, `validate`, `run` and `record` accept the
+loading options below. `inspect` accepts `--set`, `--no-shell`, `--plugin-path`
+and output/logging options. `explain-layout` takes its own `--widget` selector.
+For `reload` use the endpoint and admission flags in its own section.
+A flag supported by one document command may be a usage error on another.
 
 | Flag | Arity | Effect |
 |---|---|---|

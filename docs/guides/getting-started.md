@@ -1,10 +1,11 @@
 # Getting started
 
-This guide takes you from an empty machine to a running AVUI application in
-the realization you choose, and every command in it has been executed
-against this repository. Normative behavior is defined by the specification
-in `docs/specs/`; see [Concepts](concepts.md) for the model behind what you
-run here, and the [CLI reference](cli.md) for the complete command surface.
+[![From document to first frame](../assets/diagrams/document.svg)](../assets/diagrams/document.png)
+
+Choose a runner, build it and inspect a committed frame. The
+[component manual](../reference/components.md) provides shorter examples
+for each control. For the reasoning behind the examples, follow the
+[architecture map](architecture.md) and the [CLI manual](cli.md).
 
 ## What AVUI is
 
@@ -149,8 +150,8 @@ link target.
 
 ## First substantial application
 
-Three routes to the same place. Each block below was executed against this
-tree; run them from the repository root.
+Run the following examples from the repository root. The filesystem
+dashboard needs the POSIX utilities in its provider definitions.
 
 ### 1. Declarative — a live filesystem dashboard
 
@@ -308,9 +309,9 @@ widget | requested | measured | arranged | overflow | source
 root (Dock) | {"arranged_by":"root",...} | ...
 ```
 
-The same gallery lives in `examples/declarative/` — six multi-provider
+The same gallery lives in `examples/declarative/` — seven multi-provider
 dashboards (process monitor, disk usage, git activity, environment
-browser, user accounts, live stream) documented in
+browser, user accounts, live stream, morning briefing) documented in
 [`examples/README.md`](../../examples/README.md).
 
 ### 2. Python library — providers, bindings, and a table

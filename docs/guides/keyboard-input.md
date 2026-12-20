@@ -1,16 +1,17 @@
 # Keyboard, focus, and input
 
+[![One command, several ways in](../assets/diagrams/input.svg)](../assets/diagrams/input.png)
+
 How AVUI turns raw terminal bytes into commands and focus movement —
 the chord grammar, the binding layers, focus traversal, pointer input,
-and the reserved emergency chords. Every behavior below is asserted by
-the AC-05 acceptance pack and unit suites in both runtimes.
+and the reserved emergency chords. See the AC-05 pack for acceptance scenarios.
 
 ## The input pipeline
 
 Terminal bytes are read by the backend (ANSI/VT parser on POSIX,
 Windows VT or legacy console paths on Windows), normalized into typed
 `input.*` events (`input.key.pressed`, `input.text`,
-`input.paste`, `input.pointer.*`, `input.resize`), and routed through
+`input.paste`, `input.pointer.*`, plus the backend event `view.resized`), and routed through
 the event router to the focused widget's handler chain
 (capture → target → bubble).
 

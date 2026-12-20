@@ -1,13 +1,15 @@
 # C ABI and language bindings
 
-The stable C facade and the four first-party bindings. Names are frozen
+[![Crossing the ABI boundary](../assets/diagrams/abi.svg)](../assets/diagrams/abi.png)
+
+The C facade carries a versioned ABI for consumers in other languages. Names are frozen
 by ADR-0005; the ABI's authority is the manifest
 (`cpp/abi/avui_c_abi.json`) and the acceptance corpus
 (`cpp/tests/abi/run_tests.sh`), which the AC-16 pack drives end-to-end.
 
 ## The C ABI (`avui_c`)
 
-- `include/avui/c/avui_c.h` — the single public facade; the version
+- [cpp/include/avui/c/avui_c.h](../../cpp/include/avui/c/avui_c.h) — the single public facade; the version
   script generated from the manifest is the symbol audit, so the exported
   set can never grow silently.
 - Ownership follows the facade's rule: buffers and handles returned by
@@ -31,22 +33,45 @@ C11 consumer + symbol audit + manifest checks). It is self-contained —
 no CMake tree required — and now resolves `libyaml-cpp` via `ldconfig`
 and prefers the newer nlohmann on hosts with an old system copy.
 
-## Rust (`bindings/rust`)
+## Reproduce a six-language comparison
 
-`cargo build` in `bindings/rust` after
-`AVUI_GENERATED_INCLUDE=<build>/cpp/generated bash scripts/build_native.sh`
-stages `target/native/libavui_c.a`; `cargo test` then runs the binding
-suite (verified on aarch64 by the AC-16 pack; the local rustup proxy is
-broken by the host's exec wrapper, recorded honestly).
+Each program writes a deterministic report. Use
+[the parameterized test](../../python/tests/test_polyglot_examples.py)
+to see exactly which runners participate and how bytes are compared.
+First stage the shared objects. Rust also looks for a static archive via
+[its build script](../../bindings/rust/avui-sys/build.rs). On the Linux
+audit host the staging script needed the CLI include directory as well as
+the generated catalog headers. Start at the repository root with a configured
+CMake build and a Python environment containing pytest.
 
-## Go
+```sh
+bash bindings/scripts/stage-native.sh
+AVUI_GENERATED_INCLUDE="$PWD/build/cpp/generated" CPLUS_INCLUDE_PATH="$PWD/cpp/apps" \
+  bash bindings/rust/scripts/build_native.sh
+export AVUI_C_LIB_DIR="$PWD/bindings/rust/target/native"
+bash bindings/c/run_one.sh 03_headless_terminal
+bash bindings/rust/run_one.sh 03_headless_terminal
+python -m pytest -q python/tests/test_polyglot_examples.py -rs
+```
 
-- `bindings/go` — cgo binding against the same archive.
-- `bindings/go-host` — the pure-Go host client speaking the framed IPC
-  protocol to an out-of-process `avui-host` child; build the child with
-  `scripts/build-host-child.sh` (needs `AVUI_LIBDIR` pointing at a built
-  archive tree). Host loss — crash, SIGKILL, protocol violation, hang —
-  is detected and reaped (AC-16 host-loss matrix).
+The runners live under `bindings/{c,rust,go-cgo,java,node,pascal}`.
+The test skips a missing toolchain or runner. Check the skip list before
+claiming six-language coverage. The full matrix has 30 cases.
+
+| Program | First thing to check when bytes drift |
+|---|---|
+| `01_boot_probe` | Library path, ABI version and the staged binary |
+| `02_event_bus` | Subscription lifetime and event order |
+| `03_headless_terminal` | Width, padding, newlines and release order |
+| `04_contracts` | Which layer validates the input and projects the error |
+| `05_diagnostics` | Bounded status and diagnostic text |
+
+A cold shared build may outlast the test's 90-second per-process limit.
+Run staging separately and keep the archive and headers from the same checkout.
+If Rust reports unresolved `avui_error_*` symbols, inspect `AVUI_C_LIB_DIR`
+and the presence of `libavui_c.a`. For cgo, check `go env GOROOT` and that
+the selected `go` binary belongs to that tree. The Go client that loads
+the shared library is [go-cgo](../../bindings/go-cgo/).
 
 ## C# (`bindings/dotnet`)
 
@@ -65,10 +90,19 @@ toolchain install closed.)
 
 ## Out-of-process host
 
-`avui-host` (B05-H1) serves embedded surfaces over the bounded IPC
-envelope with handshake, capability negotiation, and loss detection.
-Enable adapters (`AVUI_BUILD_ADAPTERS=ON`) to build it alongside the
-protocol stacks.
+[The pure-Go host client](../../bindings/go-host/) talks to a child using
+a framed protocol. Its [build script](../../bindings/go-host/scripts/build-host-child.sh)
+links the [host test child](../../cpp/tests/host/host_child_main.cpp).
+It expects native archives including the adapter library. Set `AVUI_LIBDIR`
+when they are outside `build/cpp`. Enabling adapters builds the adapter
+library. The normal CMake installation does not supply a production
+`avui-host` executable.
+
+When assessing a deployment, exercise the handshake and admission limit,
+disconnect the peer with an operation pending and check who reaps the child.
+The native [process tests](../../cpp/tests/host/test_host_process.cpp)
+exercise failure paths. A successful loopback with the helper establishes
+framing compatibility for that fixture.
 
 ## What to read next
 

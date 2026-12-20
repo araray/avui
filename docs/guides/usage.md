@@ -1,8 +1,10 @@
 # Usage
 
-How to run, author, embed, and test AVUI applications. The [CLI
-reference](cli.md) lists every flag mechanically; this guide explains the
-workflows. All commands were executed against this repository.
+[![A sample becomes a visible row](../assets/diagrams/data.svg)](../assets/diagrams/data.png)
+
+Start with the [hello application](../../examples/hello.yaml) and
+the [CLI manual](cli.md). Commands assume the repository root and a
+Python environment containing `avui`.
 
 ## Running declarative applications
 
@@ -10,8 +12,8 @@ The unit of deployment for the runners is one `avui.app/v1` document
 (YAML or JSON). Both runners accept it:
 
 ```sh
-avui run fs_snapshot.yaml                      # AVUI/Python
-build/cpp/avui-run run fs_snapshot.yaml        # AVUI/C++
+avui run examples/hello.yaml                      # AVUI/Python
+build/cpp/avui-run run examples/hello.yaml        # AVUI/C++
 ```
 
 Every `run` executes the full ten-stage validation pipeline first and
@@ -25,9 +27,10 @@ execution path. What happens after validation depends on the flags:
 | A static recovery summary | `--safe-mode` | Reports what would be constructed (application id, profile, classification, widget/provider/command/plugin counts); no terminal, no execution, no transports |
 | Captured execution | `--record PATH` | Records the display-list stream while the app runs (see [Headless testing](#headless-testing)) |
 
-If `TERM=dumb` or stdin/stdout are not a terminal, interactive acquisition
-is refused with a bounded diagnostic and the runtime runs render-once
-plain-text mode instead — a valid non-interactive target, not an error.
+A normal interactive session requires both input and output to be terminals.
+Redirecting stdout under `TERM=xterm-256color` causes exit 2. Use an explicit
+`--render-once` in scripts. With `TERM=dumb` alone, the ordinary runner
+selects a plain frame automatically. Capture has its own headless path.
 
 ### Trust, profiles, and capabilities
 
@@ -55,7 +58,7 @@ Flags override the document's `settings` section; settings override
 defaults:
 
 ```sh
-avui run fs_snapshot.yaml --trust trusted --fps 10 --colors 256 --ascii \
+avui run examples/hello.yaml --trust trusted --fps 10 --colors 256 --ascii \
   --state /tmp/fs-state.json --no-persist
 ```
 
@@ -138,9 +141,9 @@ Three rules keep documents safe and checkable:
 Inspect a resolved document without executing it:
 
 ```sh
-avui inspect fs_snapshot.yaml            # sections, references, graphs, provenance
-avui explain-layout fs_snapshot.yaml     # per-widget layout derivation table
-avui config normalize fs_snapshot.yaml   # canonical form (JSON by default)
+avui inspect examples/hello.yaml            # sections, references, graphs, provenance
+avui explain-layout examples/hello.yaml     # per-widget layout derivation table
+avui config normalize examples/hello.yaml   # canonical form (JSON by default)
 ```
 
 `inspect` reports every section with kind and size, every reference
@@ -198,10 +201,9 @@ Working examples, in rough order of usefulness:
 - `examples/python/widget_worker_dashboard.py` — custom widget +
   qualified-name worker composition.
 
-Typing is strict (`mypy --strict` clean over the package; PEP 561
-`py.typed`), and the async and sync wrappers are documented as one
-contract: the synchronous wrapper refuses to nest inside a running loop
-with a clear diagnostic.
+The package ships the PEP 561 `py.typed` marker. The internal typing gates
+compare against a tracked baseline. Call the asynchronous entry point
+when a loop is already running.
 
 ### C++
 
@@ -264,24 +266,22 @@ Four mechanisms, cheapest first:
    clock and scripted inputs, and assert on `backend.plain_text()`,
    styled runs, commit counters, or the semantic tree. This is how the
    framework's own suites test widgets deterministically.
-4. **Record/replay** — capture a real interactive run and verify it
-   forever after without its data sources:
+4. **Record and replay.** Pick fresh filenames and run both directions.
 
    ```sh
-   avui record examples/hello.yaml hello.rec   # runs the app, records, quits
-   avui replay hello.rec                       # verification replay
-   avui replay hello.rec --format json         # avui.replay-metadata/v1 report
+   avui record examples/hello.yaml python.rec --fps 24 </dev/null
+   build/cpp/avui-run replay python.rec --format json
+   build/cpp/avui-run record examples/hello.yaml native.rec
+   avui replay native.rec --format json
    ```
 
-   `record` needs a real terminal (it is exactly `avui run CONFIG
-   --record PATH`); `replay` does not. The text report ends with the
-   outcome line (`outcome: verified`) and exit code 0; a diverged or
-   reconstruction-unavailable outcome exits 1 (see the [CLI
-   reference](cli.md)). Reconstruction replay *executes* the embedded
-   document, so it inherits the `run` trust pipeline — the embedded
-   document starts restricted and needs an explicit `--trust` grant to
-   elevate. `--replay-mode {auto,stored,reconstruct}` selects the
-   verification strategy; `--interactive` gives frame-scrubbing playback.
+   Expect a one-frame headless capture for this fixture and successful
+   verification in both directions. An interactive Python session can
+   collect actual keys. The native executable installs a headless recorder.
+   `stored` checks the saved stream. `reconstruct` requires a usable
+   reconstruction section. `auto` can fall back to stored verification.
+   Read the returned mode before claiming reconstruction. A content
+   mismatch exits 1. See [persistence](persistence.md#record-and-replay).
 
 ## Backends and degradation
 
@@ -314,19 +314,9 @@ The full matrix — including Windows/macOS execution posture — is
 
 ## Reference applications and where to look next
 
-The executable gallery is indexed in
-[`examples/README.md`](../../examples/README.md): six multi-provider
-declarative dashboards, fourteen Python library programs, and two C++
-library examples. The specification's thirteen reference applications
-(System dashboard, Log viewer, Admin console, Process viewer, Declarative
-dashboard, Hybrid application, Custom widget/plugin, Headless test suite,
-Agent chat harness, Interactive REPL, Approval flow, Tool inspector, Diff
-review — `docs/specs/15-acceptance-roadmap-migration.md` Table 16.14) are
-being added under `examples/` as self-contained programs; until they land,
-the gallery index lists everything available.
-
-- Declarative authoring details: [CLI reference](cli.md), and the
-  generated configuration/widget/provider references (owned by the
-  reference-guide set).
-- Persistence, plugins, observability, security, and migration guides
-  cover their domains in depth (see the [guides index](README.md)).
+The [example index](../../examples/README.md) links the dashboards,
+library programs and all thirteen [reference applications](../../examples/reference/).
+The [component book](../reference/components.md) isolates one widget at
+a time. [Sul](../../examples/sul/README.md) shows a custom cell renderer
+in both languages. Use the [architecture map](architecture.md) to trace
+an unexpected result back to the responsible subsystem.

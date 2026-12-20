@@ -1,8 +1,9 @@
 # MCP and AHP protocol adapters
 
+[![Transport and control are separate](../assets/diagrams/protocol.svg)](../assets/diagrams/protocol.png)
+
 How the two agent protocols ride AVUI's protocol-neutral control plane.
-Everything here is exercised by the AC-13 and AC-14 acceptance packs
-against both realizations from one shared corpus.
+Use the shared AC-13 and AC-14 acceptance fixtures to check both implementations.
 
 ## Enablement
 

@@ -1,13 +1,14 @@
 # Security guide
 
+[![Consent belongs to a specific action](../assets/diagrams/control.svg)](../assets/diagrams/control.png)
+
 AVUI is a UI framework, not a sandbox. Application code and in-process
 plugins execute with the host user's full privileges and are trusted;
 declarative files, provider output, and external agents are the untrusted
 surfaces. The security architecture concentrates on four boundaries —
 declarative documents, untrusted text, executed commands, and external
 agents — and makes every trust decision explicit, defaulted-deny, and
-auditable. This guide documents that model exactly as implemented; every
-command and diagnostic shown was produced by running the current build.
+auditable. Check local diagnostics before granting any permission.
 
 Companion guides: [plugins.md](plugins.md) for the discovery/trust machinery,
 [persistence.md](persistence.md) for redaction at the write points and the

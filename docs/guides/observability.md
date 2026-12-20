@@ -1,11 +1,12 @@
 # Observability and developer tooling guide
 
+[![Locating latency in a frame](../assets/diagrams/observe.svg)](../assets/diagrams/observe.png)
+
 AVUI is infrastructure used to build other applications; its own behavior
 must be inspectable without attaching a debugger. This guide covers the
 observability pipeline — structured logs, metrics, traces, frame stats,
 provider health, the debug overlay, the inspector, time travel, telemetry,
-the audit log, crash reports, and `doctor` — with commands and outputs
-verified against the current implementation.
+the audit log, crash reports, and `doctor`.
 
 One pipeline, many surfaces: signals originate in the runtime, flow to the
 injected diagnostics sink, and are projected onto the surfaces below. Every

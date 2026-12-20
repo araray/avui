@@ -1,8 +1,9 @@
 # Troubleshooting
 
-Every symptom below was reproduced (or the remediation executed) against
-this tree. Work top-down: `doctor` first, then validation, then the
-runtime.
+[![Reduce a failure to one boundary](../assets/diagrams/trouble.svg)](../assets/diagrams/trouble.png)
+
+Start with `doctor`, then validation, then the runtime. Save a small
+reproducing document before changing several options at once.
 
 ## Start here: `doctor`
 
@@ -160,10 +161,13 @@ create crash reports — they are ordinary diagnostics.
 
 ## Record and replay
 
-- `record` requires a real terminal (it is a live run). In scripts, drive
-  it from a pseudo-terminal, or use the headless backend directly.
-- An existing recording target is refused (exit 2) — pass `--force` to
-  overwrite.
+- A successful recording with no keystrokes can be expected. Native
+  `avui-run` captures headlessly. Python also does this with redirected
+  streams or `TERM=dumb`. Keep both streams attached for interactive
+  Python capture. Compare the frame, input and provider counters.
+- Choose a new recording target on each automated run. Python can ask
+  before overwriting on a terminal. In a script use `record --force`
+  only when the old capture is disposable.
 - A verification replay exiting 1 with `outcome: diverged` means the
   reconstructed or stored frames disagree with the recording — that is a
   rendering-regression signal, not a usage error; check

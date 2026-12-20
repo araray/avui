@@ -1,11 +1,13 @@
 # Portability and degradation guide
 
+[![Select the least demanding output](../assets/diagrams/backend.svg)](../assets/diagrams/backend.png)
+
 AVUI is built to remain usable across terminal and platform variance: every
 enhanced behavior is capability-gated against an immutable per-frame
 capability profile with a functional fallback, and the rule across every row
 is **degrade, never hang, never crash**. This guide is the command-level
 companion to `docs/portability.md` (the detailed degradation contract and
-local probe corpus); everything here was executed against the current build.
+local probe corpus).
 
 Companion guides: [observability.md](observability.md) for `doctor`,
 [security.md](security.md) for why degraded paths never widen trust,

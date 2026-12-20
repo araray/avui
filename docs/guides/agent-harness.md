@@ -1,5 +1,7 @@
 # Building agent harnesses with AVUI
 
+[![A transcript with a live draft](../assets/diagrams/agent.svg)](../assets/diagrams/agent.png)
+
 The agent-profile widget set and the session/approval machinery. The
 reference applications under `examples/reference/` (R3 set) demonstrate
 every surface below headlessly with deterministic fake agents — no
@@ -25,6 +27,35 @@ credentials, no network.
 - **OperationsPalette** — one live catalog over commands, aliases,
   providers, and widgets with disabled reasons and typed argument entry
   (sensitive input redacted).
+
+## From a speaker to a decision
+
+[![A task graph with dependencies and the selected task](../assets/screens/agent_task_graph.png)](../reference/components.md#agent-graph)
+
+Use `AgentGraph` when a task can depend on another. A transcript gives
+chronology. The graph gives dependency order. An inspector holds tool-call
+detail. One operation can affect all three, so carry a trace ID and a
+separate stable ID for every task, call and block. Reusing a display label
+as a key makes two agents called “Review” indistinguishable.
+
+1. Attach speaker metadata when appending a transcript block. Preserve
+   the original label on historical blocks even if the roster changes.
+2. Update the [participant directory](../../python/avui/widgets/agent_participants.py)
+   through `apply_snapshot`. A `ParticipantPane` exposes a selected entry
+   and selected speaker IDs. Re-resolve the intended ID against the latest
+   directory before routing. The [native tests](../../cpp/tests/widgets/test_agent_participants.cpp)
+   and [Python tests](../../python/tests/test_widgets_agent_participants.py)
+   cover these library surfaces. The pane has no separate entry in the
+   35-name declarative widget catalog.
+3. Record a tool call with its own ID and monotonic start. Append output
+   under that ID, then finish it once. Preserve the difference between
+   cancellation of a request and successful completion of its effect.
+4. To show a decision, mount the presenter before creating a registry
+   request. Include the real target and the proposed effect. Revalidate
+   scope and expiry before acting. The [worked example](../reference/components.md#agent-approval)
+   creates a local request and leaves it pending. It performs no write.
+
+![The gallery’s pending approval with origin and consequence](../assets/widgets/agent-approval.png)
 
 ## Sessions and cancellation
 

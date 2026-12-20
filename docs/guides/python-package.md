@@ -1,13 +1,15 @@
 # The AVUI/Python package
 
+[![Python application ownership](../assets/diagrams/python.svg)](../assets/diagrams/python.png)
+
 Topology, typing, and the async/sync duality of the Python realization.
 The authoritative name/classification inventory is the generated
-reference (`docs/reference/api-python.md`), rendered from the manifest
+reference ([API index](../reference/api-python.md)), rendered from the manifest
 shipped inside the wheel.
 
 ## Topology
 
-`pip install avui` installs the curated package plus three runtime
+From the checkout, `python -m pip install ./python` installs the curated package plus three runtime
 dependencies (`jsonschema`, `PyYAML`, and the pinned `unicodedataplus`
 15.1.0 — the exact UCD the C++ generated tables use). The console script
 `avui` is the complete declarative CLI. Optional extras (`mcp`, `ahp`,
@@ -31,16 +33,17 @@ parity scenario proves both driving styles render byte-identical frames.
 from avui import Application
 from avui.backend import HeadlessBackend, HeadlessConfig
 from avui.core import Size
+from avui.widgets import Label
 
 app = Application(id="demo", backend=HeadlessBackend(HeadlessConfig(size=Size(40, 6))))
-app.set_root(Label("ready"))
+app.set_root(Label("ready", id="state"))
 app.stop(0, reason="smoke")
 app.run()
 ```
 
 ## Typing
 
-The package ships `py.typed` and is strict-typed. The consumer-facing
+The distribution contains the PEP 561 `py.typed` marker. The consumer-facing
 gate (AC-22) runs `mypy --strict --follow-imports=silent` over a typed
 consumer fixture; the package's own internal baseline is tracked
 separately by the project gates. Public failures are structured
@@ -50,9 +53,9 @@ argument validation raises catch-compatible `ArgumentError`
 
 ## Package data
 
-`avui/api_surface.json` (693 curated spellings, stable/provisional
-classification), `avui/schemas/*.json` (generated config schemas),
-`avui.avui.spdx.json` (SBOM), and `avui/resources/i18n/` (the embedded
+[The API manifest](../../python/avui/api_surface.json) (see the
+[generated inventory](../reference/api-python.md) for current counts and stability), `avui/schemas/*.json` (generated config schemas),
+`avui/avui.spdx.json` (SBOM), and `avui/resources/i18n/` (the embedded
 message catalog). The AC-22 drift scenario asserts installed copies match
 the source tree byte-for-byte.
 
@@ -64,6 +67,6 @@ matrix now records as fixed).
 
 ## What to read next
 
-- `docs/reference/api-python.md` — every curated export, classified
+- [API index](../reference/api-python.md) — every curated export, classified
 - `docs/guides/getting-started.md` — first app in each style
 - `docs/guides/cli.md` — the complete command surface

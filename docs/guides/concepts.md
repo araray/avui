@@ -1,5 +1,7 @@
 # Concepts
 
+[![What reaches the terminal](../assets/diagrams/frame.svg)](../assets/diagrams/frame.png)
+
 This guide explains AVUI's architecture and the invariants every
 application lives under: the object model, execution modes, lifecycle state
 machines, the single-writer rule, bounded ownership, structured failures,

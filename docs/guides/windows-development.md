@@ -1,5 +1,7 @@
 # Developing AVUI on Windows
 
+[![Which build is running?](../assets/diagrams/release.svg)](../assets/diagrams/release.png)
+
 AVUI builds and tests natively on Windows with two toolchains — Visual
 Studio 2026 (MSVC) and clang-cl — against [vcpkg](https://vcpkg.io)
 dependencies. The native suite runs at 99.8% on Windows (2222/2226; the

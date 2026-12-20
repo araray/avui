@@ -1,5 +1,26 @@
 # Frames you can reproduce
 
+[![A cheerful capivara and a bergamota in Pampa](../assets/screens/pampa.png)](../../examples/sul/README.md)
+
+## Play the Sul collection
+
+Choose a language and run [Sul](../../examples/sul/README.md) in a 108 × 36
+truecolor terminal. In Python, `python examples/sul/sul.py pampa --live`
+opens the meadow. With the standalone consumer built, `build/sul/sul pampa --live`
+starts the C++ version. Press **2** for Baile, **3** for Cosmos and **1**
+to return. Use **a** and **d** to change the highlighted row, **Space** to
+freeze a frame and **q** to quit. These are custom cell surfaces. For an
+ordinary selection list or a button, start with the
+[35-component manual](../reference/components.md) instead.
+
+| Baile · change a track | Cosmos · select a destination |
+|---|---|
+| ![Dancing color bars on a pink record deck](../assets/animation/baile.gif) | ![A kitten in orbit under a mint planet](../assets/animation/cosmos.gif) |
+
+[Python drawing and input](../../examples/sul/sul.py) · [C++ drawing and input](../../examples/sul/sul.cpp) · [Play the Pampa loop](../assets/animation/pampa.gif)
+
+## The waterfront
+
 ![Orla, a sunset over water with a weather panel, a chart and a list of crossings](../assets/screens/porto.png)
 
 [Watch the water and the chart move](../assets/animation/porto.gif) · [Read the complete application](../demos/porto.py)

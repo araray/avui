@@ -1,9 +1,10 @@
 # Persistence, recording, and audit guide
 
+[![A recording is a test input](../assets/diagrams/record.svg)](../assets/diagrams/record.png)
+
 This guide covers everything AVUI writes to disk besides configuration:
 snapshots, exports, recordings, the time-travel debug buffer, and the
-operator audit log. Every command and output shown here was executed against
-the current implementation; defaults are the tested values.
+operator audit log.
 
 Companion guides: [plugins.md](plugins.md) for the registry machinery that
 declares persisted widget state, [observability.md](observability.md) for the
@@ -261,18 +262,21 @@ never blocks the UI writer.
 
 ### Recording
 
-`avui record CONFIG PATH` is exactly `avui run CONFIG --record PATH`. It
-requires an interactive terminal (the recorded run is a real run); recording
-cannot be combined with `--render-once` or `--safe-mode`, and `TERM=dumb`
-refuses it. Verified session (hello.yaml quits on its Ctrl+X keymap):
+Choose `avui record CONFIG PATH` or `avui run CONFIG --record PATH`.
+The Python driver makes a headless recording when input or output is
+redirected or `TERM=dumb`. With both streams attached it can capture live
+keys. The native CLI installs a headless recorder. Keep capture separate
+from `--render-once`, `--safe-mode` and `--replay`.
 
 ```sh
-$ avui record examples/hello.yaml /tmp/hello.rec.json
-recording: /tmp/hello.rec.json
-frames: 1; input events: 1; provider samples: 1
-redaction applied: no
-reconstructable: yes
+avui record examples/hello.yaml hello.rec.json --fps 24 </dev/null
+avui replay hello.rec.json --format json
 ```
+
+For this redirected fixture the text report includes one frame, zero
+input events and one provider sample. Leave stdin attached and press
+Ctrl+X in a Python live run to capture a different kind of session.
+The commands below use `/tmp/hello.rec.json` as an illustrative path.
 
 The `avui.record/v1` envelope is one canonical JSON document with a closed
 top-level member set (`$schema`, `header`, `integrity`, `reconstruction`,
@@ -360,13 +364,11 @@ $ ./build/cpp/avui-run replay /tmp/hello.rec.json   # recorded by the Python CLI
 outcome: verified
 ```
 
-One honest asymmetry: the stock native `avui-run` binary dispatches
-`record`/`run --record` but does not install the interactive recording
-runner, so `avui-run record` currently fails with "no recording runner is
-installed for the record command". Native recordings are produced by
-embedding hosts that install the runner hook
-(`avui::cli::recording::install_recording_runner`); native *replay* is fully
-functional.
+The native [entry point](../../cpp/apps/cli/main.cpp) wires
+`install_recording_runner` to `headless_recording_runner`. An embedding
+host must install its own runner when using the dispatcher independently.
+A missing-hook error is a clue to check host wiring. Verify the reverse
+direction with the [paired recipe](usage.md#headless-testing).
 
 ### Time travel
 
@@ -434,8 +436,11 @@ producers); the same modules exist natively under `cpp/include/avui/
 
 ## Protocol-traffic recording
 
-Agent sessions (MCP/AHP) record as a per-session `protocol` section inside
-the recording envelope (`avui.protocol-record/v1`): the ordered control
+The [control recorder](../../python/avui/control/recording.py) provides
+`avui.protocol-record/v1`. It is a separate integration surface. Verify
+that your host explicitly connects agent traffic and serializes the required
+session section before relying on an ordinary CLI capture for MCP/AHP.
+The control artifact carries the ordered control
 envelope stream, approval requests and decisions, and AHP snapshots/actions/
 reconciliation outcomes. Recordings share the redaction pipeline and
 `payloadDigest` commitments of ordinary audit records; each session record is

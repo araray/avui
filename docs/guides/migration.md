@@ -1,13 +1,14 @@
 # Migration guide: original AVUI and AVUI2
 
+[![A reversible migration](../assets/diagrams/migrate.svg)](../assets/diagrams/migrate.png)
+
 Migration moves legacy AVUI 1.x and AVUI2 documents onto the
 `avui.app/v1` configuration schema while preserving user intent and data —
 tags, show/hide, titles, component IDs, typed events, data sources, themes,
 YAML descriptions stay recognizable — and explicitly *not* preserving
 implementation accidents: legacy bugs, unsafe threading, direct curses
 coupling, duplicate schemas, and ambiguous state are not compatibility
-requirements. Everything below was executed against the current
-implementation, including every command and output shown.
+requirements.
 
 Companion guides: [security.md](security.md) for why shell-requiring
 commands are quarantined rather than carried forward, [plugins.md](plugins.md)

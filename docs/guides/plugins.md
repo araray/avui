@@ -1,10 +1,10 @@
 # Plugins, registries, and dependency injection guide
 
+[![Loading trusted extensions](../assets/diagrams/plugin.svg)](../assets/diagrams/plugin.png)
+
 This guide documents AVUI's extensibility machinery: the nine typed
 registries, the registry-entry contract, controlled discovery, plugin trust,
-lifecycle hooks, and the dependency-injection container. Everything shown
-here was executed against the current implementation, including the worked
-plugin example and its `doctor` output.
+lifecycle hooks, and the dependency-injection container.
 
 Companion guides: [persistence.md](persistence.md) for how widget
 registrations declare persisted state, [security.md](security.md) for the
