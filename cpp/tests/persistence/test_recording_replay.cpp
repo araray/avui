@@ -238,6 +238,20 @@ nlohmann::json machine_result(const LoadedRecording &recording,
 
 // --- Reconstructed replay ---------------------------------------------------
 
+TEST(ReplayReconstruction, OutOfRangeTicksRemainReadableInStoredMode) {
+  const RecordedProbe probe = record_default_probe();
+  LoadedRecording recording = load_recording(probe.recording);
+  ASSERT_GT(recording.clock.size(), 1u);
+  recording.clock.back().second = std::uint64_t{1} << 63;
+  const ReplayResult rejected = replay_recording(recording);
+  EXPECT_FALSE(rejected.ok);
+  EXPECT_EQ(rejected.outcome, "reconstruction-unavailable");
+  EXPECT_EQ(rejected.frames_verified, 0u);
+  ASSERT_TRUE(rejected.reason.has_value());
+  EXPECT_NE(rejected.reason->find("clock range"), std::string::npos);
+  EXPECT_TRUE(replay_recording(recording, ReplayMode::Stored).ok);
+}
+
 TEST(ReplayReconstruction,
      DeclarativeRecordingEmbedsDocumentAndReplaysExactly) {
   const RecordedProbe probe = record_default_probe();
@@ -744,10 +758,6 @@ TEST(ReplayReconstruction, RecordedFrameOpsMatchReplayedRunOps) {
 
 nlohmann::json parity_manifest() {
   return nlohmann::json::parse(read_file(corpus_path("parity.v1.json")));
-}
-
-std::string mode_name(std::string_view spelling) {
-  return std::string(spelling);
 }
 
 TEST(ReplayCorpus, NativeMachineResultsMatchTheParityManifest) {

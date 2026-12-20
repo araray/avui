@@ -231,6 +231,13 @@ Verify or scrub a recording without live sources. Exactly equivalent to
 - `reconstruct` — require reconstruction; an unsupported recording is a
   content failure (exit 1).
 
+The recording format accepts unsigned 64-bit millisecond ticks. The
+native replay scheduler uses a signed clock. If any tick exceeds
+`9,223,372,036,854,775,807`, native reconstruction reports
+`reconstruction-unavailable` before it starts the application.
+Use `avui-run replay PATH --replay-mode stored` to verify the recorded
+frames without scheduling those ticks.
+
 Reconstruction replay *executes* the embedded application document, so it
 inherits the `run` trust pipeline: the embedded document starts
 restricted/inspect-only and elevates only with an explicit `--trust`

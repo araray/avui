@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -438,11 +439,11 @@ sample_gates(const LoadedRecording &recording, std::int64_t horizon_ms) {
 }
 
 ReplayResult drive_replay(ReplayRuntime &runtime,
-                          const LoadedRecording &recording) {
+                          const LoadedRecording &recording,
+                          std::int64_t horizon) {
   const std::vector<DisplayList> &frames = recording.display;
   const std::vector<DisplayList> harvested_frames(frames.begin(), frames.end());
-  std::deque<TimelineEntry> entries = replay_timeline(
-      recording, recording.clock.empty() ? 0 : recording.clock.front().second);
+  std::deque<TimelineEntry> entries = replay_timeline(recording, horizon);
   const std::size_t driver_bound =
       entries.size() + harvested_frames.size() * 4 + 128;
   ReplayResult result =
@@ -467,7 +468,7 @@ ReplayResult drive_replay(ReplayRuntime &runtime,
     if (consumed >= recording.clock.size()) {
       return diverged("recording clock stream ended before its display stream");
     }
-    const std::int64_t tick = recording.clock[consumed].second;
+    const auto tick = static_cast<std::int64_t>(recording.clock[consumed].second);
     const std::optional<std::int64_t> next_entry_ts =
         entries.empty()
             ? std::nullopt
@@ -512,11 +513,15 @@ ReplayResult drive_replay(ReplayRuntime &runtime,
     if (consumed >= harvested_frames.size()) {
       break;
     }
-    if (fed == 0 &&
-        runtime.clock_now_ms() >= recording.clock[consumed].second) {
+    if (consumed >= recording.clock.size()) {
+      return diverged("recording clock stream ended before its display stream");
+    }
+    const auto next_tick =
+        static_cast<std::int64_t>(recording.clock[consumed].second);
+    if (fed == 0 && runtime.clock_now_ms() >= next_tick) {
       return diverged("replay produced no frame " + std::to_string(consumed) +
                       " at recorded tick " +
-                      std::to_string(recording.clock[consumed].second));
+                      std::to_string(next_tick));
     }
   }
 
@@ -821,6 +826,16 @@ ReplayResult replay_recording(const LoadedRecording &recording, ReplayMode mode,
   }
 
   try {
+    // Stored frames support the full unsigned wire domain. Reconstruction
+    // schedules every tick on a signed millisecond clock. Check the entire
+    // stream before creating a runtime or converting the initial horizon.
+    for (const auto &entry : recording.clock) {
+      if (entry.second > static_cast<std::uint64_t>(
+                             std::numeric_limits<std::int64_t>::max())) {
+        throw RecordingError(RecordingErrorCode::Malformed,
+                             "recording tick exceeds the native replay clock range");
+      }
+    }
     const ReconstructionSection &reconstruction = *recording.reconstruction;
     const ConstructionPlan plan = load_embedded_application(
         reconstruction.document, construction.security_options);
@@ -832,8 +847,9 @@ ReplayResult replay_recording(const LoadedRecording &recording, ReplayMode mode,
                                : recording.display.front().size;
     blueprint.max_frames = recording.display.size() + 8;
     blueprint.force_ascii = construction.force_ascii;
-    const std::int64_t horizon =
-        recording.clock.empty() ? 0 : recording.clock.front().second;
+    const auto horizon = recording.clock.empty()
+                             ? 0
+                             : static_cast<std::int64_t>(recording.clock.front().second);
     blueprint.sample_gates = sample_gates(recording, horizon);
     if (!recording.capabilities.empty()) {
       blueprint.capability_profile = recording.capabilities.front().second;
@@ -846,7 +862,7 @@ ReplayResult replay_recording(const LoadedRecording &recording, ReplayMode mode,
     std::shared_ptr<ReplayRuntime> runtime = factory(blueprint);
     try {
       runtime->start();
-      ReplayResult result = drive_replay(*runtime, recording);
+      ReplayResult result = drive_replay(*runtime, recording, horizon);
       runtime->close();
       return result;
     } catch (...) {
