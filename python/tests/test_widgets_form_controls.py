@@ -263,6 +263,17 @@ def test_boolean_properties_are_strict_bounded_and_configurable() -> None:
         checkbox.properties.assign_config("checked", 1)
 
 
+def test_vt_space_activates_a_control_but_paste_does_not() -> None:
+    checkbox = Checkbox(WidgetConfig("choice"))
+    harness = mounted(checkbox, Size(16, 1))
+    harness.router.dispatch_input(harness.emitter.emit("input.text", {"text": " "}))
+    assert checkbox.checked
+    harness.router.dispatch_input(harness.emitter.emit("input.paste", {"text": " "}))
+    assert checkbox.checked
+    harness.router.dispatch_input(harness.key("Space"))
+    assert not checkbox.checked
+
+
 def test_boolean_activation_commits_only_after_bound_dispatch_accepts() -> None:
     checkbox = Checkbox(WidgetConfig("choice"))
     checkbox.set_label("Choice")

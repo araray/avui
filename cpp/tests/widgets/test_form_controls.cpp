@@ -131,6 +131,16 @@ TEST(FormControls, BooleanControlsExposeSemanticAndMonochromeStates) {
     EXPECT_EQ(toggle.style_role(), "switch");
 }
 
+TEST_F(FormFixture, VtSpaceActivatesAControlButPasteDoesNot) {
+    auto& checkbox = mount(std::make_unique<Checkbox>(config("choice")), Size{16, 1});
+    router.dispatch_input(emitter.emit("input.text", {{"text", " "}}));
+    EXPECT_TRUE(checkbox.checked());
+    router.dispatch_input(emitter.emit("input.paste", {{"text", " "}}));
+    EXPECT_TRUE(checkbox.checked());
+    router.dispatch_input(key("Space"));
+    EXPECT_FALSE(checkbox.checked());
+}
+
 TEST_F(FormFixture, BooleanActivationCommitsOnlyAfterBoundDispatchAccepts) {
     ASSERT_TRUE(commands.register_command(
         "app.checked", "Checked",

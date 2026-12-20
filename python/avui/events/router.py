@@ -678,7 +678,20 @@ class EventRouter:
                         self._journal(consumed)
                     return consumed
                 return self.dispatch_direct(event)
-            return self.dispatch(event, cast(EventNode, focused))
+            # VT encodes an unmodified Space as printable text. Translate
+            # only a single space on activation targets, never editor input
+            # or a paste payload.
+            target = cast(EventNode, focused)
+            if (
+                event.type == "input.text"
+                and target.activation_command
+                and _payload_string(event, "text") == " "
+            ):
+                event = replace(
+                    event, type="input.key.pressed",
+                    payload={"key": "Space", "text": None, "repeat": False},
+                )
+            return self.dispatch(event, target)
         if event.type.startswith("input.mouse."):
             return self._dispatch_mouse(event)
         return self.dispatch_direct(event)

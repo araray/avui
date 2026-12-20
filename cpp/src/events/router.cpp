@@ -514,6 +514,15 @@ void Router::dispatch_input(Event event) {
             dispatch_direct(std::move(event));
             return;
         }
+        // Legacy VT emits an ordinary printable space as text. Only
+        // activation targets translate it, so editors keep literal spaces
+        // and bracketed paste never triggers a command.
+        if (event.type == "input.text" && !target->activation_command().empty() &&
+            event.payload.is_object() && event.payload.contains("text") &&
+            event.payload.at("text") == " ") {
+            event.type = "input.key.pressed";
+            event.payload = {{"key", "Space"}, {"text", nullptr}, {"repeat", false}};
+        }
         dispatch(std::move(event), *target);
         return;
     }
