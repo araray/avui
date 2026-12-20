@@ -548,10 +548,14 @@ class TextBuffer:
             begin, end = end, begin
             begin_index, end_index = end_index, begin_index
 
-        first = self.plain_line(begin_index)
-        last = self.plain_line(end_index)
-        begin_grapheme = min(begin.grapheme, grapheme_count(first))
-        end_grapheme = min(end.grapheme, grapheme_count(last))
+        first_clusters = graphemes(self.plain_line(begin_index))
+        last_clusters = (
+            first_clusters
+            if begin_index == end_index
+            else graphemes(self.plain_line(end_index))
+        )
+        begin_grapheme = min(begin.grapheme, len(first_clusters))
+        end_grapheme = min(end.grapheme, len(last_clusters))
 
         inserted = TextBuffer(self._config)
         inserted.set_text(value)
@@ -615,8 +619,6 @@ class TextBuffer:
         ):
             return TextBufferPoint(begin.line_id, begin_grapheme)
 
-        first_clusters = graphemes(first)
-        last_clusters = graphemes(last)
         prefix = "".join(first_clusters[:begin_grapheme])
         suffix = "".join(last_clusters[end_grapheme:])
         replacement[0] = prefix + replacement[0]

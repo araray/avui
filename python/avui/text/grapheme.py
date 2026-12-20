@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 from ._unicode import scalar_text, ucd
 
@@ -17,8 +18,19 @@ class GraphemeCluster:
 
 @dataclass(frozen=True, slots=True)
 class _SegChar:
-    value: str
     grapheme_break: str
+    indic_break: str
+    extended_pictographic: bool
+
+
+@lru_cache(maxsize=1024)
+def _segment_properties(character: str) -> _SegChar:
+    # Cache fixed Unicode properties for single scalars, not document strings.
+    return _SegChar(
+        ucd.grapheme_cluster_break(character),
+        ucd.indic_conjunct_break(character),
+        ucd.is_extended_pictographic(character),
+    )
 
 
 def _is_break_between(
@@ -47,9 +59,9 @@ def _is_break_between(
         return False
     if first == "Prepend":  # GB9b
         return False
-    if indic_linker_seen and ucd.indic_conjunct_break(current.value) == "Consonant":
+    if indic_linker_seen and current.indic_break == "Consonant":
         return False  # GB9c
-    if extended_pictographic_zwj and ucd.is_extended_pictographic(current.value):
+    if extended_pictographic_zwj and current.extended_pictographic:
         return False  # GB11
     if first == "Regional_Indicator" and second == "Regional_Indicator":
         return not ri_odd_before  # GB12 / GB13
@@ -61,10 +73,7 @@ def _cluster_codepoint_ranges(text: str) -> tuple[tuple[int, int], ...]:
     if scalar.isascii() and "\r\n" not in scalar:
         # CRLF is the only multi-code-point grapheme made entirely of ASCII.
         return tuple((index, index + 1) for index in range(len(scalar)))
-    characters = tuple(
-        _SegChar(character, ucd.grapheme_cluster_break(character))
-        for character in scalar
-    )
+    characters = tuple(map(_segment_properties, scalar))
     if not characters:
         return ()
 
@@ -95,7 +104,7 @@ def _cluster_codepoint_ranges(text: str) -> tuple[tuple[int, int], ...]:
         else:
             ri_run_odd = False
 
-        indic = ucd.indic_conjunct_break(current.value)
+        indic = current.indic_break
         if indic == "Consonant":
             indic_consonant_seen = True
             indic_linker_seen = False
@@ -113,7 +122,7 @@ def _cluster_codepoint_ranges(text: str) -> tuple[tuple[int, int], ...]:
         else:
             previous_was_zwj_after_extended = False
             if not (current.grapheme_break == "Extend" and extended_pictographic_seen):
-                extended_pictographic_seen = ucd.is_extended_pictographic(current.value)
+                extended_pictographic_seen = current.extended_pictographic
 
     ranges.append((run_start, len(characters)))
     return tuple(ranges)
