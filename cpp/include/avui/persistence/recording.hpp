@@ -49,6 +49,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/backend/capabilities.hpp>
+#include <avui/control/recording.hpp>
 #include <avui/core/error.hpp>
 #include <avui/data/redaction.hpp>
 #include <avui/data/sample.hpp>
@@ -209,6 +210,8 @@ struct LoadedRecording {
   std::string integrity_digest;
   std::optional<std::filesystem::path> path;
 
+  std::map<std::string, control::LoadedProtocolRecording> protocol;
+
   RecordingMetadata metadata() const;
 };
 
@@ -233,6 +236,8 @@ public:
   // dropped and the truncation marker is set) and true when retained.
   // Throws RecordingError(RecordingErrorCode::CaptureState) after
   // finalize()/cancel().
+  // Freeze one session after it has finished, before application finalization.
+  bool capture_protocol(const control::ProtocolRecorder &session);
   bool capture_input(const Event &event);
   bool capture_provider(const data::Sample &sample);
   bool capture_capabilities(std::uint64_t sequence,
@@ -273,6 +278,8 @@ private:
   append_(const std::vector<std::pair<std::string, nlohmann::json>> &additions);
   nlohmann::json redact_(const nlohmann::json &value);
 
+  bool truncate_();
+  nlohmann::json protocol_ = nlohmann::json::object();
   nlohmann::json header_;
   std::map<std::string, std::vector<nlohmann::json>> streams_;
   nlohmann::json reconstruction_ = nullptr; // absent when null

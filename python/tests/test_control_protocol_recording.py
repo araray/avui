@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from avui.persistence import ApplicationRecorder, RecordingError, load_recording
 from avui.control import (
     AdapterDescriptor,
     AdapterHost,
@@ -314,10 +315,52 @@ def test_corpus_scenarios_reproduce_byte_for_byte(corpus):
         assert recorder.truncated is scenario["truncated"]
 
 
-def test_corpus_scenarios_decode_and_replay(corpus):
+def _embed(recorder, path: Path):
+    app = ApplicationRecorder(
+        application_id=recorder.header.application.removeprefix("avui://app/"),
+        application_version="1.0", configuration={},
+    )
+    assert app.capture_protocol(recorder)
+    with pytest.raises(RecordingError, match="duplicate protocol"):
+        app.capture_protocol(recorder)
+    app.finalize(path)
+    with pytest.raises(RecordingError, match="finalization"):
+        app.capture_protocol(recorder)
+    return load_recording(path).protocol[recorder.header.session_id]
+
+
+def test_protocol_envelopes_round_trip_through_application(corpus, tmp_path):
+    for index, scenario in enumerate(corpus["scenarios"]):
+        session = _record_scenario(scenario)
+        embedded = _embed(session, tmp_path / f"recording-{index}.json")
+        assert embedded == decode_protocol_recording(session.to_bytes())
+
+
+def test_inner_session_digest_and_key_are_checked_independently(corpus, tmp_path):
+    session = _record_scenario(corpus["scenarios"][0])
+    path = tmp_path / "mutated.json"
+    _embed(session, path)
+    original = path.read_bytes()
+    for mutation in ("header", "key"):
+        document = json.loads(original)
+        section = document["protocol"]
+        key = session.header.session_id
+        if mutation == "header":
+            section[key]["header"]["sessionId"] = "changed"
+        else:
+            section["wrong-id"] = section.pop(key)
+        unsigned = {k: v for k, v in document.items() if k != "integrity"}
+        document["integrity"]["digest"] = "sha256:" + sha256(_canonical(unsigned)).hexdigest()
+        path.write_bytes(_canonical(document) + b"\n")
+        with pytest.raises(RecordingError, match="protocol"):
+            load_recording(path)
+
+
+def test_corpus_scenarios_decode_and_replay(corpus, tmp_path):
     for scenario in corpus["scenarios"]:
         payload = _canonical(scenario["document"]) + b"\n"
-        recording = decode_protocol_recording(payload)
+        recording = _embed(_record_scenario(scenario), tmp_path / "corpus.json")
+        assert recording == decode_protocol_recording(payload)
         synthetic = _SyntheticHooks(recording)
         hooks = synthetic.hooks()
         if any(e.kind == "action" for e in recording.ahp):
@@ -630,7 +673,7 @@ def _live_envelope(
     return ControlEnvelope.from_json(document)
 
 
-def _record_live_session(tmp_path: Path) -> tuple[LoadedProtocolRecording, int]:
+def _record_live_session(tmp_path: Path, *, embedded: bool = False) -> tuple[LoadedProtocolRecording, int]:
     harness = _SeamHarness()
     api = harness.start_adapter()
     token = _open_session(api)
@@ -689,7 +732,10 @@ def _record_live_session(tmp_path: Path) -> tuple[LoadedProtocolRecording, int]:
         found = harness.approvals.find(record)
         assert found is not None and found.terminal
         recorder.capture_approval(found)
-    loaded = recorder.finalize(tmp_path / "session.protocol.json")
+    loaded = (
+        _embed(recorder, tmp_path / "session.record.json")
+        if embedded else recorder.finalize(tmp_path / "session.protocol.json")
+    )
     assert harness.resolver.commands_executed == 1
     return loaded, harness.resolver.commands_executed
 
@@ -715,8 +761,9 @@ def _fresh_replay_hooks(harness: _SeamHarness, api: AdapterSessionApi, token: st
     )
 
 
-def test_live_session_replays_through_fresh_seam(tmp_path):
-    recording, _ = _record_live_session(tmp_path)
+@pytest.mark.parametrize("embedded", [False, True])
+def test_live_session_replays_through_fresh_seam(tmp_path, embedded):
+    recording, _ = _record_live_session(tmp_path, embedded=embedded)
     harness = _SeamHarness()
     api = harness.start_adapter()
     token = _open_session(api)

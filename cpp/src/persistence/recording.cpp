@@ -453,7 +453,41 @@ nlohmann::json ApplicationRecorder::document_(const std::string *digest) const {
   if (!reconstruction_.is_null()) {
     selected["reconstruction"] = reconstruction_;
   }
+  if (!protocol_.empty()) {
+    selected["protocol"] = protocol_;
+  }
   return selected;
+}
+
+bool ApplicationRecorder::capture_protocol(const control::ProtocolRecorder &session) {
+  if (!append_({})) return false;
+  const auto verified = control::decode_protocol_recording(session.to_bytes());
+  const auto &key = verified.header.session_id;
+  if (verified.header.application !=
+      "avui://app/" + header_.at("application").at("id").get<std::string>()) {
+    fail(RecordingErrorCode::Malformed, "protocol session belongs to another application");
+  }
+  if (protocol_.contains(key)) {
+    fail(RecordingErrorCode::CaptureState, "duplicate protocol session");
+  }
+  auto doc = session.document();
+  auto safe = doc.at("streams");
+  redactor_.redact(safe);
+  if (safe != doc.at("streams")) {
+    fail(RecordingErrorCode::Malformed,
+         "protocol session requires the application redaction policy");
+  }
+  const bool previous = redaction_applied_;
+  redaction_applied_ = previous || verified.redaction_applied;
+  protocol_[key] = std::move(doc);
+  const auto size = canonical_bytes(document_(nullptr)).size() + 1;
+  if (size > max_bytes_) {
+    protocol_.erase(key);
+    redaction_applied_ = previous;
+    return truncate_();
+  }
+  size_bytes_ = size;
+  return true;
 }
 
 bool ApplicationRecorder::append_(
@@ -495,6 +529,10 @@ bool ApplicationRecorder::append_(
     size_bytes_ += delta;
     return true;
   }
+  return truncate_();
+}
+
+bool ApplicationRecorder::truncate_() {
   truncated_ = true;
   size_bytes_ += 7;
   if (size_bytes_ > max_bytes_) {
@@ -709,7 +747,8 @@ LoadedRecording decode_recording(std::string_view payload,
   const std::set<std::string> required_envelope_keys{
       "$schema", "header", "streams", "redaction", "truncation", "integrity"};
   for (const auto &key : envelope_keys) {
-    if (key != "reconstruction" && required_envelope_keys.count(key) == 0) {
+    if (key != "reconstruction" && key != "protocol" &&
+        required_envelope_keys.count(key) == 0) {
       fail(RecordingErrorCode::Malformed,
            "recording envelope has unknown or missing fields");
     }
@@ -813,6 +852,24 @@ LoadedRecording decode_recording(std::string_view payload,
   loaded.integrity_digest = declared_digest;
   loaded.path = std::move(path);
 
+  if (document.contains("protocol")) {
+    const auto &sessions = require_object(document.at("protocol"), "protocol");
+    for (const auto &item : sessions.items()) {
+      try {
+        auto session = control::decode_protocol_recording(
+            canonical_bytes(item.value()) + "\n");
+        if (session.header.session_id != item.key() ||
+            session.header.application !=
+                "avui://app/" + header.at("application").at("id").get<std::string>() ||
+            (session.redaction_applied && !loaded.redaction_applied)) {
+          fail(RecordingErrorCode::Malformed, "protocol identity or redaction mismatch");
+        }
+        loaded.protocol.emplace(item.key(), std::move(session));
+      } catch (const control::ProtocolRecordingError &) {
+        fail(RecordingErrorCode::Malformed, "invalid embedded protocol recording");
+      }
+    }
+  }
   for (const auto &item : streams["inputs"]) {
     try {
       loaded.inputs.push_back(Event::from_json(item));

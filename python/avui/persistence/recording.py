@@ -6,7 +6,7 @@ from collections import deque
 from contextlib import contextmanager
 from copy import deepcopy
 import importlib
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 import json
 import os
@@ -29,6 +29,7 @@ from avui.render import ClearOp, DisplayList, RunOp, Style
 from avui.runtime import Event, VirtualClock
 
 if TYPE_CHECKING:
+    from avui.control.recording import LoadedProtocolRecording, ProtocolRecorder
     from avui.config import (
         ConstructionPlan,
         DeclarativeRuntimeHost,
@@ -258,6 +259,8 @@ class LoadedRecording:
     reconstruction: ReconstructionContract | None = None
     wall_clock_observed: bool = False
 
+    protocol: dict[str, LoadedProtocolRecording] = field(default_factory=dict)
+
     @property
     def metadata(self) -> RecordingMetadata:
         application = cast(dict[str, JsonValue], self.header["application"])
@@ -392,6 +395,7 @@ class ApplicationRecorder:
         if wall_clock_observed:
             header["determinism"] = {"wall_clock_observed": True}
         self._header = header
+        self._protocol: dict[str, dict[str, object]] = {}
         self._streams: dict[str, list[JsonValue]] = {
             name: [] for name in (*_STREAM_NAMES, _SEMANTIC_STREAM_NAME)
         }
@@ -492,7 +496,38 @@ class ApplicationRecorder:
             }
         else:
             document["reconstruction"] = {"kind": "none"}
+        if self._protocol:
+            document["protocol"] = self._protocol
         return document
+
+    def capture_protocol(self, session: ProtocolRecorder) -> bool:
+        """Attach one immutable, verified session under the application byte limit."""
+        from avui.control.recording import ProtocolRecorder, decode_protocol_recording
+
+        if not isinstance(session, ProtocolRecorder):
+            raise TypeError("capture_protocol requires a ProtocolRecorder")
+        if not self._append(()):
+            return False
+        loaded = decode_protocol_recording(session.to_bytes())
+        key = loaded.header.session_id
+        application = cast(dict[str, JsonValue], self._header["application"])
+        if loaded.header.application != f"avui://app/{application['id']}":
+            raise RecordingError("protocol session belongs to a different application")
+        if key in self._protocol:
+            raise RecordingError("duplicate protocol session")
+        document = deepcopy(session.document())
+        if self._redactor.redact(document["streams"]) != document["streams"]:
+            raise RecordingError("protocol session requires the application redaction policy")
+        previous = self._redaction_applied
+        self._redaction_applied |= loaded.redaction_applied
+        self._protocol[key] = document
+        size = len(_canonical_bytes(self._document())) + 1
+        if size > self._max_bytes:
+            del self._protocol[key]
+            self._redaction_applied = previous
+            return self._truncate()
+        self._size_bytes = size
+        return True
 
     def _append(self, additions: tuple[tuple[str, JsonValue], ...]) -> bool:
         if self._finalized:
@@ -520,6 +555,9 @@ class ApplicationRecorder:
                 self._streams[name].append(value)
             self._size_bytes += delta
             return True
+        return self._truncate()
+
+    def _truncate(self) -> bool:
         self._truncated = True
         self._size_bytes += 7
         if self._size_bytes > self._max_bytes:
@@ -782,7 +820,7 @@ def decode_recording(payload: bytes, *, path: Path | None = None) -> LoadedRecor
         raise RecordingError(f"recording is not valid JSON: {error}") from error
     document = _object(document_value, "envelope")
     expected_members = {"$schema", "header", "streams", "redaction", "truncation", "integrity"}
-    if not set(document) <= expected_members | {"reconstruction"} or (
+    if not set(document) <= expected_members | {"reconstruction", "protocol"} or (
         not expected_members <= set(document)
     ):
         raise RecordingError("recording envelope has unknown or missing fields")
@@ -918,6 +956,22 @@ def decode_recording(payload: bytes, *, path: Path | None = None) -> LoadedRecor
                 "recording semantic tick diverges from the clock stream"
             )
 
+    protocol: dict[str, LoadedProtocolRecording] = {}
+    if "protocol" in document:
+        from avui.control.recording import ProtocolRecordingError, decode_protocol_recording
+
+        application = cast(dict[str, JsonValue], header["application"])
+        for key, value in _object(document["protocol"], "protocol").items():
+            try:
+                session = decode_protocol_recording(_canonical_bytes(value) + b"\n")
+            except ProtocolRecordingError as error:
+                raise RecordingError("invalid embedded protocol recording") from error
+            if (session.header.session_id != key
+                    or session.header.application != f"avui://app/{application['id']}"
+                    or (session.redaction_applied and not redaction["applied"])):
+                raise RecordingError("protocol identity or redaction mismatch")
+            protocol[key] = session
+
     return LoadedRecording(
         header,
         inputs,
@@ -934,6 +988,7 @@ def decode_recording(payload: bytes, *, path: Path | None = None) -> LoadedRecor
         path,
         reconstruction,
         wall_clock_observed,
+        protocol,
     )
 
 

@@ -183,6 +183,33 @@ nlohmann::json manifest() {
 
 // --- Recorder behavior -----------------------------------------------------
 
+TEST(RecordingRoundTrip, EmbedsProtocolSessionsByIdentity) {
+  MemoryWriter writer;
+  ApplicationRecorder recorder(base_options());
+  populate_recorder(recorder);
+  const auto app = "avui://app/com.example.avui-hello";
+  const avui::control::ClientIdentity identity{"local", "1", "stdio", "same-user"};
+  avui::control::ProtocolRecorder first(
+      app, avui::control::SessionAdapter::Mcp, "first", identity);
+  auto request = avui::control::ControlEnvelope::from_json({
+      {"envelope", "avui.control/v1"}, {"id", "read-1"}, {"method", "inspect"},
+      {"target", app}, {"arguments", nlohmann::json::object()},
+      {"traceId", "trace-1"}, {"sessionId", "first"}});
+  ASSERT_TRUE(first.capture_request(request));
+  ASSERT_TRUE(recorder.capture_protocol(first));
+  EXPECT_THROW(recorder.capture_protocol(first), RecordingError);
+  avui::control::ProtocolRecorder second(
+      app, avui::control::SessionAdapter::Ahp, "second", identity);
+  ASSERT_TRUE(recorder.capture_protocol(second));
+  recorder.finalize("/virtual/protocol.json", writer);
+  const auto loaded = decode_recording(writer.bytes(), std::nullopt);
+  ASSERT_EQ(loaded.protocol.size(), 2u);
+  EXPECT_EQ(loaded.protocol.at("first").envelopes.size(), 1u);
+  EXPECT_EQ(loaded.protocol.at("second").header.adapter,
+            avui::control::SessionAdapter::Ahp);
+  EXPECT_THROW(recorder.capture_protocol(second), RecordingError);
+}
+
 TEST(RecordingRoundTrip, CapturesAndDecodesAllFiveStreams) {
   MemoryWriter writer;
   ApplicationRecorder recorder(base_options());

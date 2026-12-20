@@ -93,6 +93,15 @@
         }
       ]
     },
+    "protocol": {
+      "description": "Verified per-session protocol recordings keyed by session ID.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["$schema", "header", "streams", "truncation", "redaction", "integrity"],
+        "properties": {"$schema": {"const": "avui.protocol-record/v1"}}
+      }
+    },
     "streams": {
       "type": "object",
       "required": ["inputs", "providers", "capabilities", "clock", "display"],
