@@ -1218,14 +1218,15 @@ class ExportHarness:
 def drain_until(
     queue: RuntimeQueue,
     predicate: Callable[[], bool],
-    timeout: float = 2.0,
+    timeout: float = 15.0,
 ) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        queue.drain(4096)
+        processed = queue.drain(4096)
         if predicate():
             return True
-        time.sleep(0.001)
+        if not processed:
+            time.sleep(0.001)
     queue.drain(4096)
     return predicate()
 

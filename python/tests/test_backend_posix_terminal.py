@@ -128,7 +128,9 @@ def test_transport_is_inert_then_enters_raw_mode_and_restores_exactly() -> None:
         assert fcntl.fcntl(pair.slave, fcntl.F_GETFL) == flags_before
 
 
-def test_backpressure_preserves_frame_bytes_and_stalled_output_times_out() -> None:
+def test_backpressure_preserves_frame_bytes_and_stalled_output_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     with PtyPair() as pair:
         transport = _make_posix_terminal_transport_for_fds(
             pair.slave, pair.slave, PosixTerminalConfig(enable_signal_resize=False)
@@ -137,9 +139,20 @@ def test_backpressure_preserves_frame_bytes_and_stalled_output_times_out() -> No
         transport.acquire()
         data = "\x1b[32mPorto Alegre • Arco\x1b[0m".encode() * 4096
         received = bytearray()
+        blocked = threading.Event()
+        write = os.write
+
+        def watch_write(fd: int, payload: bytes) -> int:
+            try:
+                return write(fd, payload)
+            except BlockingIOError:
+                if fd == pair.slave:
+                    blocked.set()
+                raise
 
         def read_late() -> None:
-            time.sleep(0.02)
+            if not blocked.wait(2):
+                return
             deadline = time.monotonic() + 2
             while len(received) < len(data) and time.monotonic() < deadline:
                 received.extend(_drain(pair.master))
@@ -148,7 +161,9 @@ def test_backpressure_preserves_frame_bytes_and_stalled_output_times_out() -> No
         reader = threading.Thread(target=read_late)
         reader.start()
         try:
+            monkeypatch.setattr(os, "write", watch_write)
             assert transport.write_all(data)
+            assert blocked.is_set()
             reader.join(3)
             assert received == data
             assert not transport.write_all(data)

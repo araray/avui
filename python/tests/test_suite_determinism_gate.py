@@ -92,10 +92,15 @@ _REGISTER: dict[tuple[str, str], tuple[int, str]] = {
         "Verifies the sentinel is absent one real second after host close "
         "(AVUI-TEST-048 visible-terminal scenarios).",
     ),
-    ("cpp/tests/config/test_config_runtime_host.cpp", "wall-clock-sleep"): (
-        6,
-        "Attempt-count-bounded polls (500 x 1 ms) for asynchronous "
-        "runtime-host capture outcomes.",
+    ("cpp/tests/drain_until.hpp", "wall-clock-sleep"): (
+        1,
+        "The writer yields only on an idle queue while waiting for real "
+        "worker and filesystem completion, with a 15 s deadlock guard.",
+    ),
+    ("cpp/tests/test_runtime_session.cpp", "wall-clock-sleep"): (
+        1,
+        "Strict descriptor interception waits for the reader thread to "
+        "post its lifecycle event, bounded by 200 polls.",
     ),
     ("cpp/tests/data/exec_test_helper.cpp", "wall-clock-sleep"): (
         4,
@@ -208,7 +213,7 @@ _REGISTER: dict[tuple[str, str], tuple[int, str]] = {
         "deadlines after cancellation.",
     ),
     ("python/tests/test_runtime_workers.py", "wall-clock-sleep"): (
-        22,
+        19,
         "Worker lifecycle tests poll and park on real thread "
         "completion across the suite.",
     ),
