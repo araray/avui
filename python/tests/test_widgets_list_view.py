@@ -7,10 +7,11 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import time
 from typing import cast
 
 import pytest
+
+from writer_wait import drain_until
 
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.core import Lifecycle, Point, Rect, Size
@@ -689,10 +690,7 @@ def test_export_respects_filtered_sorted_view_and_handlers_detach(
     assert result.status is CommandStatus.PENDING
     terminal: list[CommandResult] = []
     assert runtime.commands.observe_pending(result.correlation_id, terminal.append)
-    deadline = time.monotonic() + 2
-    while not terminal and time.monotonic() < deadline:
-        runtime.queue.drain()
-        time.sleep(0.001)
+    assert drain_until(runtime.queue, lambda: bool(terminal))
     assert terminal and terminal[0].status is CommandStatus.COMPLETED
     exported = json.loads(destination.read_text())
     assert [record["label"] for record in exported] == [

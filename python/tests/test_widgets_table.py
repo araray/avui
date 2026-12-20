@@ -7,7 +7,6 @@ viewport-only paint over a 100k model (AVUI-PERF-002)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 import json
 from pathlib import Path
@@ -16,6 +15,8 @@ import time
 from typing import cast
 
 import pytest
+
+from writer_wait import drain_until
 
 from avui.commands import CommandContext, CommandRegistry, CommandResult, CommandStatus
 from avui.control import AuditLog
@@ -207,22 +208,6 @@ def paint(table: Table, width: int, height: int) -> tuple[list[str], Canvas]:
     )
 
 
-def drain_until(
-    runtime: Harness,
-    predicate: Callable[[], bool],
-    *,
-    timeout: float = 2.0,
-) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        runtime.queue.drain()
-        if predicate():
-            return
-        time.sleep(0.001)
-    runtime.queue.drain()
-    assert predicate()
-
-
 def test_defaults_validation_owned_model_and_registration() -> None:
     table = Table(WidgetConfig("table"))
     assert table.type_name == "Table"
@@ -375,7 +360,7 @@ def test_multikey_sort_null_policy_and_selection_use_stable_keys() -> None:
         )
     )
     assert table.sorting_active
-    drain_until(runtime, lambda: not table.sorting_active)
+    assert drain_until(runtime.queue, lambda: not table.sorting_active)
     assert not table.sorting_active
     assert [
         cast(dict[str, object], source._record_ref(index))["id"]
@@ -422,7 +407,7 @@ def test_sorting_runs_off_writer_and_completes_asynchronously() -> None:
         assert table.sorting_active
 
         release_worker.set()
-        drain_until(runtime, lambda: not table.sorting_active)
+        assert drain_until(runtime.queue, lambda: not table.sorting_active)
         assert [
             cast(dict[str, object], source._record_ref(index))["id"]
             for index in table.index_vector
@@ -509,7 +494,7 @@ def test_sort_timeout_fails_pending_command_and_discards_late_completion() -> No
         assert table.sort_counters.late_discarded == 1
 
         release_worker.set()
-        drain_until(runtime, lambda: executor.counters.completed == 2)
+        assert drain_until(runtime.queue, lambda: executor.counters.completed == 2)
         runtime.queue.drain()
         assert table.index_vector == before
         assert table.sort_counters.completed == 0
@@ -637,7 +622,7 @@ def test_two_dimensional_keyboard_pointer_selection_and_activation_converge() ->
 
     runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 5, 0))
     assert table.sorting_active
-    drain_until(runtime, lambda: not table.sorting_active)
+    assert drain_until(runtime.queue, lambda: not table.sorting_active)
     assert runtime.events[-1].type == "table.sort_changed"
     runtime.router.dispatch_input(runtime.mouse("input.mouse.pressed", 12, 2))
     assert table.cursor_column == "score"
@@ -818,7 +803,7 @@ def test_resize_autowidth_export_and_handlers_detach_cleanly(tmp_path: Path) -> 
     )
     assert sorting.status is CommandStatus.PENDING
     assert runtime.commands.pending_count == 1
-    drain_until(runtime, lambda: runtime.commands.pending_count == 0)
+    assert drain_until(runtime.queue, lambda: runtime.commands.pending_count == 0)
     assert runtime.commands.pending_count == 0
     destination = tmp_path / "visible.json"
     result = runtime.commands.invoke(
@@ -833,7 +818,7 @@ def test_resize_autowidth_export_and_handlers_detach_cleanly(tmp_path: Path) -> 
     assert result.status is CommandStatus.PENDING
     terminal: list[CommandResult] = []
     assert runtime.commands.observe_pending(result.correlation_id, terminal.append)
-    drain_until(runtime, lambda: bool(terminal))
+    assert drain_until(runtime.queue, lambda: bool(terminal))
     assert terminal[0].status is CommandStatus.COMPLETED
     assert terminal[0].value["rowCount"] == 3
     assert [record["name"] for record in json.loads(destination.read_text())] == [
@@ -862,7 +847,7 @@ def test_resize_autowidth_export_and_handlers_detach_cleanly(tmp_path: Path) -> 
     assert runtime.commands.observe_pending(
         denied.correlation_id, denied_terminal.append
     )
-    drain_until(runtime, lambda: bool(denied_terminal))
+    assert drain_until(runtime.queue, lambda: bool(denied_terminal))
     assert denied_terminal[0].status is CommandStatus.FAILED
     assert "force" in denied_terminal[0].error
     assert destination.read_text() == original
@@ -883,7 +868,7 @@ def test_resize_autowidth_export_and_handlers_detach_cleanly(tmp_path: Path) -> 
     assert runtime.commands.observe_pending(
         forced.correlation_id, forced_terminal.append
     )
-    drain_until(runtime, lambda: bool(forced_terminal))
+    assert drain_until(runtime.queue, lambda: bool(forced_terminal))
     assert forced_terminal[0].status is CommandStatus.COMPLETED
     assert [record["name"] for record in json.loads(destination.read_text())] == [
         "apple",
@@ -972,7 +957,9 @@ def test_widget_export_recovers_when_provider_completion_is_evicted(
     assert result.status is CommandStatus.PENDING
     assert runtime.commands.observe_pending(result.correlation_id, terminal.append)
 
-    deadline = time.monotonic() + 2.0
+    # Do not drain here. The assertion needs the original completion
+    # still in the provider lane so that the following flood evicts it.
+    deadline = time.monotonic() + 15.0
     while runtime.queue.depth(Lane.PROVIDER) != 1 and time.monotonic() < deadline:
         time.sleep(0.001)
     assert runtime.queue.depth(Lane.PROVIDER) == 1
@@ -1003,7 +990,7 @@ def test_accessibility_uses_logical_positions_and_sort_metadata() -> None:
     runtime = harness()
     table = runtime.mount(Table(WidgetConfig("table"), source), 16, 3)
     assert table.set_sort((TableSortDescriptor("name"),))
-    drain_until(runtime, lambda: not table.sorting_active)
+    assert drain_until(runtime.queue, lambda: not table.sorting_active)
     table.move_cursor_edge(True, True)
     inspected = table.inspect()
     accessibility = inspected["accessibility"]

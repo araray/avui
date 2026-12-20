@@ -9,6 +9,8 @@ import time
 
 import pytest
 
+from writer_wait import drain_until
+
 from avui.backend import CapabilityProfile, ColorCapabilities, ColorLevel
 from avui.commands import (
     ArgField,
@@ -1213,22 +1215,6 @@ class ExportHarness:
         self.plain = root.add_child(make_widget("plain", production=True))
         self.tree.mount_root(root)
         self.queue.drain()
-
-
-def drain_until(
-    queue: RuntimeQueue,
-    predicate: Callable[[], bool],
-    timeout: float = 15.0,
-) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        processed = queue.drain(4096)
-        if predicate():
-            return True
-        if not processed:
-            time.sleep(0.001)
-    queue.drain(4096)
-    return predicate()
 
 
 def export_audits(harness: ExportHarness) -> list[object]:

@@ -297,19 +297,24 @@ async def test_cpu_cancellation_force_kills_uncooperative_process_after_grace(
     )
     started = tmp_path / "stubborn-started"
     work = asyncio.create_task(app.workers.run_cpu(ignore_termination, str(started)))
-    await _wait_for_path(started)
-    process_id = int(started.read_text(encoding="ascii"))
+    try:
+        await _wait_for_path(started)
+        process_id = int(started.read_text(encoding="ascii"))
 
-    before = asyncio.get_running_loop().time()
-    work.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await work
-    assert asyncio.get_running_loop().time() - before < 1
-    with pytest.raises(ProcessLookupError):
-        os.kill(process_id, 0)
-    counters = app.workers.cpu_counters
-    assert (counters.cancelled, counters.terminated, counters.killed) == (1, 1, 1)
-    await _stop_application(app, running)
+        before = asyncio.get_running_loop().time()
+        work.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await work
+        assert asyncio.get_running_loop().time() - before < 1
+        with pytest.raises(ProcessLookupError):
+            os.kill(process_id, 0)
+        counters = app.workers.cpu_counters
+        assert (counters.cancelled, counters.terminated, counters.killed) == (1, 1, 1)
+    finally:
+        if not work.done():
+            work.cancel()
+        await asyncio.gather(work, return_exceptions=True)
+        await _stop_application(app, running)
 
 
 @pytest.mark.asyncio
