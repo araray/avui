@@ -159,6 +159,7 @@ TEST(RenderPipeline, DiffCommitEqualsDirectRedraw) {
 }
 
 TEST(RenderPipeline, FailedCommitKeepsDiffBase) {
+    std::vector<DisplayList> published;
     Fixture f;
     auto* node = new TextNode("one", Point{0, 0});
     f.pipeline.mount("main/label", std::unique_ptr<Paintable>(node));
@@ -166,13 +167,17 @@ TEST(RenderPipeline, FailedCommitKeepsDiffBase) {
 
     // Recoverable failure on the next commit (AVUI-BCK-013): the frame is
     // retried and the committed canvas stays at frame 1 (AVUI-REN-012).
+    f.pipeline.set_frame_observer(
+        [&](const DisplayList& frame) { published.push_back(frame); });
     f.clock.advance_ms(50); // past the 30 fps frame interval
     f.backend.fail_next_commits(1);
     node->set_text("tw");
+    node->set_title("retry");
     f.pipeline.invalidate(Rect{0, 0, 3, 1});
     const auto failed = f.pipeline.render_frame();
     ASSERT_TRUE(failed.has_value());
     EXPECT_FALSE(failed->commit_succeeded);
+    EXPECT_TRUE(published.empty());
     EXPECT_EQ(f.backend.committed_canvas().cell(Point{0, 0}).grapheme, "o");
     EXPECT_EQ(f.pipeline.frames_committed(), 1u);
 
@@ -186,6 +191,12 @@ TEST(RenderPipeline, FailedCommitKeepsDiffBase) {
     // Frame 1 had 'e' here; frame 2 leaves it blank again.
     EXPECT_EQ(f.backend.committed_canvas().cell(Point{2, 0}).grapheme, " ");
     EXPECT_EQ(f.pipeline.frames_committed(), 2u);
+    ASSERT_EQ(published.size(), 1u);
+    auto expected = display_list_from_canvas(f.backend.committed_canvas());
+    expected.seq = retried->seq;
+    expected.epoch = retried->epoch;
+    expected.title = "retry";
+    EXPECT_EQ(published.front().serialize(), expected.serialize());
 }
 
 TEST(RenderPipeline, ForcedRepairClearsReplaysAndRetriesWithoutNewDamage) {

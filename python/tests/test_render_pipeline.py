@@ -35,6 +35,7 @@ from avui.render import (
     Color,
     Cursor,
     CursorShape,
+    DisplayList,
     DisplayListError,
     FramePipeline,
     Hyperlink,
@@ -395,11 +396,25 @@ def test_damage_accumulates_and_fps_deadline_is_exact() -> None:
     assert backend.commits_succeeded == 2
 
 
-def test_recoverable_commit_retries_against_last_successful_frame() -> None:
+def test_recoverable_commit_retries_against_last_successful_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     clock, backend, pipeline = fixture()
+    snapshots: list[Canvas] = []
+
+    def capture(canvas: Canvas) -> DisplayList:
+        snapshots.append(canvas)
+        return display_list_from_canvas(canvas)
+
+    monkeypatch.setattr("avui.render.pipeline.display_list_from_canvas", capture)
     node = TextNode("one")
     pipeline.mount("node", node)
     assert pipeline.render_frame() is not None
+    assert not snapshots
+
+    published: list[DisplayList] = []
+    pipeline.set_frame_observer(published.append)
+    node.title = "retry"
 
     clock.advance(50)
     backend.fail_next_commits(1)
@@ -407,6 +422,7 @@ def test_recoverable_commit_retries_against_last_successful_frame() -> None:
     pipeline.invalidate(Rect.from_xywh(0, 0, 3, 1))
     failed = pipeline.render_frame()
     assert failed is not None and not failed.commit_succeeded
+    assert not snapshots and not published
     assert backend.committed_canvas.cell(Point()).grapheme == "o"
     assert pipeline.frames_committed == 1
     assert pipeline.damage_pending
@@ -417,6 +433,15 @@ def test_recoverable_commit_retries_against_last_successful_frame() -> None:
     assert backend.committed_canvas.cell(Point(1, 0)).grapheme == "w"
     assert backend.committed_canvas.cell(Point(2, 0)) == Cell.blank()
     assert pipeline.frames_committed == 2
+    assert len(snapshots) == 1
+    assert published == [
+        replace(
+            display_list_from_canvas(backend.committed_canvas),
+            seq=retried.seq,
+            epoch=retried.epoch,
+            title="retry",
+        )
+    ]
 
 
 def test_forced_repair_clears_replays_and_retries_without_new_damage() -> None:

@@ -322,6 +322,8 @@ inline PerfRow measure_backend(const std::string& name,
 
     const avui::Size size{kWorkloadWidth, kWorkloadHeight};
     VirtualClock clock;
+    // The backend retains its sequence callback through shutdown.
+    std::uint64_t sequence = 0;
     std::unique_ptr<Backend> backend;
     HeadlessBackend* headless = nullptr;
     CountingSinkTransport* sink = nullptr;
@@ -340,7 +342,6 @@ inline PerfRow measure_backend(const std::string& name,
         config.environment = environment;
         config.enable_active_probes = false;
         config.enable_probe_cache = false;
-        std::uint64_t sequence = 0;
         backend = std::make_unique<AnsiVtBackend>(
             std::move(owned_sink), clock,
             [&sequence] { return ++sequence; }, config);

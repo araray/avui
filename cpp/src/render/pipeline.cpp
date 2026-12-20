@@ -429,11 +429,8 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         }
         composite_overlay(next, overlay.canvas);
     }
-    DisplayList frame = display_list_from_canvas(next);
     const auto sequence_source = seq_source_;
-    frame.seq = sequence_source();
-    frame.epoch = epoch_;
-    metrics.seq = frame.seq;
+    metrics.seq = sequence_source();
     metrics.stages.compose_ms = timer.elapsed_ms() - compose_start;
 
     // --- Stage 7: cursor/title resolution (§5.2.8) ---
@@ -483,19 +480,19 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
             }
         }
     }
-    frame.cursor = cursor;
+    std::optional<std::string> requested_title;
     for (std::size_t i = overlays.size(); i > 0; --i) {
         if (auto title = overlays[i - 1].entry->node->title_request()) {
-            frame.title = std::move(title);
+            requested_title = std::move(title);
             break;
         }
     }
     for (const NodeEntry& node : nodes_) {
-        if (!frame.title.has_value() && !node.overlay) {
+        if (!requested_title.has_value() && !node.overlay) {
             if (auto title = node.node->title_request()) {
                 // Dropped silently (and counted by the backend) when
                 // output.title is unadvertised (Table 5.1).
-                frame.title = std::move(title);
+                requested_title = std::move(title);
                 break;
             }
         }
@@ -504,7 +501,10 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
 
     // --- Stage 8: diff (§5.2.7, AVUI-REN-011) ---
     const std::int64_t diff_start = timer.elapsed_ms();
-    const Canvas base = committed_.value_or(Canvas(viewport_));
+    // Only a first frame or repair needs a blank base. The diff reads
+    // committed_ in place before any transaction can replace it.
+    std::optional<Canvas> blank;
+    const Canvas& base = committed_ ? *committed_ : blank.emplace(viewport_);
     const DiffTransaction tx = frame_damage.full()
                                    ? diff_frames(base, next)
                                    : diff_frames(base, next, frame_damage);
@@ -533,8 +533,8 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     } else {
         backend_.hide_cursor();
     }
-    if (frame.title.has_value()) {
-        backend_.set_title(*frame.title);
+    if (requested_title.has_value()) {
+        backend_.set_title(*requested_title);
     }
     const bool committed = backend_.commit();
     metrics.commit_succeeded = committed;
@@ -551,6 +551,13 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
         ++frames_committed_;
         const auto observer = frame_observer_;
         if (observer) {
+            // Only observers consume the complete display list. Ordinary
+            // output already received the diff, cursor and title above.
+            DisplayList frame = display_list_from_canvas(*committed_);
+            frame.seq = metrics.seq;
+            frame.epoch = metrics.epoch;
+            frame.cursor = cursor;
+            frame.title = std::move(requested_title);
             observer(frame);
         }
     } else {

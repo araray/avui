@@ -690,25 +690,21 @@ class FramePipeline:
                 overlays.append((entry, layer))
         timings.paint_ms = self._clock.now_ms - paint_started
 
-        # Stage 6: transparent overlay composition and display artifact.
+        # Stage 6: transparent overlay composition and frame identity.
         compose_started = self._clock.now_ms
         for entry, layer in overlays:
             if entry.overlay_options.modal:
                 next_canvas.merge_style(entry.overlay_options.dim_style)
             _composite_overlay(next_canvas, layer)
         sequence_source = self._sequence_source
-        frame = replace(
-            display_list_from_canvas(next_canvas),
-            seq=sequence_source(),
-            epoch=self._epoch,
-        )
+        seq = sequence_source()
+        epoch = self._epoch
         timings.compose_ms = self._clock.now_ms - compose_started
 
         # Stage 7: one effective cursor and title after overlay composition.
         cursor_started = self._clock.now_ms
         cursor = self._resolve_cursor(overlays, too_small)
         title = self._resolve_title(overlays)
-        frame = replace(frame, cursor=cursor, title=title)
         timings.cursor_ms = self._clock.now_ms - cursor_started
 
         # Stage 8: bounded diff against only the last successful frame.
@@ -741,6 +737,15 @@ class FramePipeline:
             self._frames_committed += 1
             observer = self._frame_observer
             if observer is not None:
+                # The backend consumes the diff directly. Only a successful
+                # frame with an observer needs a full display list.
+                frame = replace(
+                    display_list_from_canvas(next_canvas),
+                    seq=seq,
+                    epoch=epoch,
+                    cursor=cursor,
+                    title=title,
+                )
                 observer(frame)
         else:
             if frame_damage.full:
@@ -751,8 +756,8 @@ class FramePipeline:
         timings.metrics_ms = self._clock.now_ms - metrics_started
 
         metrics = FrameMetrics(
-            seq=frame.seq,
-            epoch=self._epoch,
+            seq=seq,
+            epoch=epoch,
             stages=timings.freeze(),
             damage_rects=len(frame_damage.rects),
             damaged_area=frame_damage.damaged_area,
