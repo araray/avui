@@ -97,13 +97,16 @@ Prerequisites: a C++17 compiler, CMake ≥ 3.20, `nlohmann_json` ≥ 3.11, and
 `yaml-cpp` ≥ 0.7 (required by the declarative configuration component,
 built by default). Unicode data is bundled by default; no ICU runtime is
 needed (set `-DAVUI_UNICODE=icu` only if you specifically want the ICU
-build, which requires ICU ≥ 74 headers).
+build, which requests ICU ≥ 63 with the uc component). CMake also uses a
+Python 3 interpreter for generated artifacts. With tests enabled it looks
+for GoogleTest 1.14 and can fetch the pinned source if it is missing.
+See the [build definitions](../../cpp/CMakeLists.txt).
 
 Build everything (library, tests, examples, runner):
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build -j
+cmake --build build --parallel 2
 build/cpp/avui-run version
 ```
 

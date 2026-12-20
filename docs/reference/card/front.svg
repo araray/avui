@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1060" viewBox="0 0 1500 1060" role="img">
+<title>AVUI • From file to frame</title>
+<desc>AVUI • From file to frame</desc>
+<rect x="0" y="0" width="1500" height="1060" fill="#FFF6E7"/><rect x="0" y="0" width="1500" height="164" fill="#101529"/><g transform="translate(60 64) scale(1.7)">
+<g transform="translate(0 5) scale(1)">
+<path fill="#F57218" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<g transform="translate(0 3) scale(1)">
+<path fill="#D7371D" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<g transform="translate(0 0) scale(1)">
+<path fill="#FFE4B3" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<rect x="141" y="21" width="6" height="7" fill="#FFAF27"/>
+</g>
+<text x="361" y="58" font-family="JetBrains Mono" font-size="19" font-weight="600" fill="#FFAF27" text-anchor="start" >AVUI     /     FIELD REFERENCE                                        01 OF 02</text>
+<text x="358" y="122" font-family="Lato" font-size="52" font-weight="900" fill="#FFE4B3" text-anchor="start" >From file to frame</text>
+<rect x="56" y="212" width="665" height="4" fill="#2457A1"/><text x="56" y="254" font-family="JetBrains Mono" font-size="22" font-weight="700" fill="#A52C1A" text-anchor="start" >01  /  INSPECT</text>
+<text x="56" y="306" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui validate app.yaml --format json</text>
+<text x="56" y="339" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Look at ok, diagnostics and capability requirements.</text>
+<text x="56" y="397" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui inspect app.yaml --format json</text>
+<text x="56" y="430" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Follow each binding back to a source and a target.</text>
+<text x="56" y="488" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui explain-layout app.yaml --widget '#title'</text>
+<text x="56" y="521" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Use the ID selector. Quote the hash in a shell.</text>
+<rect x="767" y="212" width="665" height="4" fill="#F57218"/><text x="767" y="254" font-family="JetBrains Mono" font-size="22" font-weight="700" fill="#A52C1A" text-anchor="start" >02  /  RUN</text>
+<text x="767" y="306" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui run app.yaml --render-once</text>
+<text x="767" y="339" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >One plain frame. Providers remain inactive.</text>
+<text x="767" y="397" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui run app.yaml --safe-mode</text>
+<text x="767" y="430" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Static counts and classification, no execution.</text>
+<text x="767" y="488" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui run app.yaml --fps 24</text>
+<text x="767" y="521" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Interactive. Attach both streams. FPS range 1–120.</text>
+<rect x="56" y="586" width="665" height="4" fill="#2457A1"/><text x="56" y="628" font-family="JetBrains Mono" font-size="22" font-weight="700" fill="#A52C1A" text-anchor="start" >03  /  CAPTURE</text>
+<text x="56" y="680" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui record app.yaml demo.rec &lt;/dev/null</text>
+<text x="56" y="713" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Redirected Python and the native CLI use headless capture.</text>
+<text x="56" y="771" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui replay demo.rec --format json</text>
+<text x="56" y="804" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Check mode, outcome and first_divergent_frame.</text>
+<text x="56" y="862" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui replay demo.rec --replay-mode stored</text>
+<text x="56" y="895" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Verify stored frames without reconstructing the app.</text>
+<rect x="767" y="586" width="665" height="4" fill="#F57218"/><text x="767" y="628" font-family="JetBrains Mono" font-size="22" font-weight="700" fill="#A52C1A" text-anchor="start" >04  /  DIAGNOSE</text>
+<text x="767" y="680" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui doctor --format json</text>
+<text x="767" y="713" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Inspect checks and remediations even after exit 0.</text>
+<text x="767" y="771" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui profile --format json</text>
+<text x="767" y="804" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Python capabilities. Use inspect for a native document.</text>
+<text x="767" y="862" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui-run reset-terminal</text>
+<text x="767" y="895" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Native recovery after terminal loss. Use a real TTY.</text>
+<rect x="0" y="951" width="1500" height="109" fill="#101529"/><rect x="54" y="997" width="13" height="13" fill="#FFAF27"/><text x="84" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >0   SUCCESS</text>
+<rect x="527" y="997" width="13" height="13" fill="#F57218"/><text x="557" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >1   CONTENT / REPLAY</text>
+<rect x="1000" y="997" width="13" height="13" fill="#D7371D"/><text x="1030" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >2   USAGE / ENVIRONMENT</text>
+
+</svg>

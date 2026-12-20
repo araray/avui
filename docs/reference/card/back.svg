@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1060" viewBox="0 0 1500 1060" role="img">
+<title>AVUI • From event to commit</title>
+<desc>AVUI • From event to commit</desc>
+<rect x="0" y="0" width="1500" height="1060" fill="#FFF6E7"/><rect x="0" y="0" width="1500" height="164" fill="#101529"/><g transform="translate(60 64) scale(1.7)">
+<g transform="translate(0 5) scale(1)">
+<path fill="#F57218" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<g transform="translate(0 3) scale(1)">
+<path fill="#D7371D" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<g transform="translate(0 0) scale(1)">
+<path fill="#FFE4B3" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<rect x="141" y="21" width="6" height="7" fill="#FFAF27"/>
+</g>
+<text x="361" y="58" font-family="JetBrains Mono" font-size="19" font-weight="600" fill="#FFAF27" text-anchor="start" >AVUI     /     FIELD REFERENCE                                        02 OF 02</text>
+<text x="358" y="122" font-family="Lato" font-size="52" font-weight="900" fill="#FFE4B3" text-anchor="start" >From event to commit</text>
+<rect x="56" y="212" width="665" height="4" fill="#2457A1"/><text x="56" y="254" font-family="JetBrains Mono" font-size="22" font-weight="700" fill="#A52C1A" text-anchor="start" >05  /  CHOOSE A SURFACE</text>
+<text x="56" y="306" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >Label   TextView   TextArea   TextInput</text>
+<text x="56" y="339" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Caption, readable history, draft or single-line edit.</text>
+<text x="56" y="397" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >ListView   Table   TreeView</text>
+<text x="56" y="430" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Pick a stable key before connecting a changing source.</text>
+<text x="56" y="488" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >Stack   Grid   Flex   Dock   SplitPane</text>
+<text x="56" y="521" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Arrange by order, cell, growth, edge or divider.</text>
+<rect x="767" y="212" width="665" height="4" fill="#F57218"/><text x="767" y="254" font-family="JetBrains Mono" font-size="22" font-weight="700" fill="#A52C1A" text-anchor="start" >06  /  HAND OFF WORK</text>
+<text x="767" y="306" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >await app.run_until_stopped()</text>
+<text x="767" y="339" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Use the host loop. app.run() needs a free thread.</text>
+<text x="767" y="397" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >app.post_to_ui(callback, target=widget)</text>
+<text x="767" y="430" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >The callback receives the live target on the writer.</text>
+<text x="767" y="488" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >result is PostResult.ACCEPTED</text>
+<text x="767" y="521" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Python ACCEPTED is zero. Check delivery separately.</text>
+<rect x="56" y="586" width="665" height="4" fill="#2457A1"/><text x="56" y="628" font-family="JetBrains Mono" font-size="22" font-weight="700" fill="#A52C1A" text-anchor="start" >07  /  EMBED IN C++</text>
+<text x="56" y="680" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >find_package(AVUI CONFIG REQUIRED)</text>
+<text x="56" y="713" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Link AVUI::core and add AVUI::config for documents.</text>
+<text x="56" y="771" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui::TerminalSession session(runtime, opts);</text>
+<text x="56" y="804" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Keep an external backend alive through release.</text>
+<text x="56" y="862" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >runtime.run_loop_once();</text>
+<text x="56" y="895" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Drive on the writer. Use post_to_ui from other threads.</text>
+<rect x="767" y="586" width="665" height="4" fill="#F57218"/><text x="767" y="628" font-family="JetBrains Mono" font-size="22" font-weight="700" fill="#A52C1A" text-anchor="start" >08  /  VERIFY</text>
+<text x="767" y="680" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >await screen.wait_for_text("Ready")</text>
+<text x="767" y="713" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Wait for a visible result in a HeadlessHarness.</text>
+<text x="767" y="771" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >screen.advance(250)   /   await screen.settle()</text>
+<text x="767" y="804" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Advance virtual time, then drain pending work.</text>
+<text x="767" y="862" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui-test-golden check</text>
+<text x="767" y="895" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Review a changed frame before updating its digest.</text>
+<rect x="0" y="951" width="1500" height="109" fill="#101529"/><rect x="54" y="997" width="13" height="13" fill="#FFAF27"/><text x="84" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >TAB   FOCUS</text>
+<rect x="527" y="997" width="13" height="13" fill="#F57218"/><text x="557" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >F10   DIAGNOSTICS</text>
+<rect x="1000" y="997" width="13" height="13" fill="#D7371D"/><text x="1030" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >F12   INTERRUPT</text>
+
+</svg>

@@ -1,11 +1,18 @@
 # AVUI quick reference
 
-One page, every platform. The full treatments live in the
+Use the two-sided card below as a desk reference. For details see the
 [CLI guide](../guides/cli.md), the
 [keyboard guide](../guides/keyboard-input.md), the
 [configuration reference](config-reference.md), and the
-[widget reference](widget-reference.md) — this card is the thing you keep
-open next to your editor.
+[widget reference](widget-reference.md).
+
+[![Run or inspect an application](../assets/diagrams/cli.svg)](../assets/diagrams/cli.png)
+
+[Print the two-sided reference card](card/avui.pdf) · [35 built-in components](components.md)
+
+[![Front of the reference card](card/front.svg)](card/front.png)
+
+[![Back of the reference card](card/back.svg)](card/back.png)
 
 ## Commands
 
@@ -19,16 +26,17 @@ open next to your editor.
 | `avui inspect app.yaml` | resolved document: sections, references, provenance |
 | `avui explain-layout app.yaml` | layout derivation (`--widget SELECTOR` to focus) |
 | `avui config normalize app.yaml --out out.json` | canonical document form |
-| `avui config migrate old.yaml --to 1 --dry-run` | legacy migration preview |
+| `avui config migrate old.yaml --to avui.app/v1 --dry-run` | legacy migration preview |
 | `avui record app.yaml tour.json` / `avui replay tour.json` | capture / verify a deterministic recording |
-| `avui reload app.yaml --control ENDPOINT` | live-safe reload through the control plane |
+| `avui reload app.yaml --control ENDPOINT` | request a reload from a host with a configured transport |
+| `avui profile --format json` | Python runtime capabilities, distinct from `--profile` |
 | `avui doctor` | read-only environment diagnosis |
-| `avui reset-terminal` | restore a corrupted terminal after a crash |
+| `avui-run reset-terminal` | restore a corrupted terminal after a crash |
 | `avui version` · `avui schema` | tool/artifact versions · published schemas |
 
-Global flags on every command: `--format {text,json}` · `--log PATH` ·
+Common output and logging flags include `--format {text,json}` · `--log PATH` ·
 `--log-level {debug,info,warning,error}`.
-Document flags: `--set KEY=VALUE` · `--no-shell` · `--profile NAME` ·
+Loading flags on validate/run include `--set KEY=VALUE` · `--no-shell` · `--profile NAME` ·
 `--trust {inspect-only,restricted,trusted}` · `--plugin-path PATH` ·
 `--strict`.
 
@@ -48,7 +56,7 @@ Document flags: `--set KEY=VALUE` · `--no-shell` · `--profile NAME` ·
 | `F10` | diagnostics overlay |
 | `F12` once | cancel foreground scope |
 | `F12` twice (< 1 s) | force-quit confirmation |
-| `Ctrl+X` | quit (the gallery examples' binding) |
+| `Ctrl+X` | quit in hello.yaml and examples that bind it |
 | `Ctrl+N` / `Ctrl+P` | next / previous task (agent graph) |
 
 Chords are keys, never raw escape sequences: terminals in degraded modes
@@ -59,7 +67,7 @@ or `command:` on a button).
 
 ```yaml
 schema: avui.app/v1
-application: {name: …, id: …, profile: core|dashboard|agent}
+application: {name: …, id: …, profile: core|dashboard|agent-repl}
 settings:     # target_fps, unknown_keys: error|warn|allow, approvals…
 providers:    # command / command-stream / static / file / channel sources
 models:       # table / stream / keyed-list / object buffers (bounded)
@@ -121,4 +129,5 @@ means fix the document.
 `avui doctor` reports terminal capabilities, backend availability, path
 permissions, plugin hygiene, secrets reachability — and, when the host
 injects them, the runtime-diagnostics snapshot and the tag-telemetry
-summary. Read-only, never repairs, exit code reflects the worst check.
+summary. Inspect `status` and each check's `remediations`. Both runners can
+return 0 with a degraded report because the diagnostic command succeeded.
