@@ -137,9 +137,9 @@ inline void apply_theme_override(
     const std::filesystem::path &config_path,
     const avui::config::SourceDocument &document,
     avui::config::RuntimeHostConfig &host_config) {
-  if (!theme.has_value()) {
-    return;
-  }
+  // Only an inline theme explicitly named default can opt into automatic
+  // selection. Never open a theme file without an explicit selection.
+  const std::string requested = theme.value_or("default");
 
   const nlohmann::json *selected = nullptr;
   std::size_t selected_index = 0;
@@ -152,7 +152,8 @@ inline void apply_theme_override(
       }
       const auto name = candidate.find("name");
       if (name != candidate.end() && name->is_string() &&
-          name->get_ref<const std::string &>() == *theme) {
+          name->get_ref<const std::string &>() == requested &&
+          (theme || (candidate.contains("styles") && !candidate.contains("path")))) {
         selected = &candidate;
         selected_index = index;
         break;
@@ -161,7 +162,9 @@ inline void apply_theme_override(
   }
 
   if (selected == nullptr) {
-    host_config.theme_path = std::filesystem::path(*theme);
+    if (theme) {
+      host_config.theme_path = std::filesystem::path(requested);
+    }
     return;
   }
 
@@ -189,12 +192,12 @@ inline void apply_theme_override(
   if (styles != selected->end()) {
     if (!styles->is_object()) {
       throw ThemeOverrideError(ThemeOverrideError::Kind::StylesNotObject,
-                               *theme, std::string());
+                               requested, std::string());
     }
     theme_document = *styles;
   }
   theme_document["schema"] = std::string(avui::style::Theme::kSchema);
-  theme_document["name"] = *theme;
+  theme_document["name"] = requested;
   theme_document["version"] = selected->value("version", "1.0.0");
   const auto tokens = selected->find("tokens");
   if (tokens != selected->end()) {
@@ -203,7 +206,7 @@ inline void apply_theme_override(
   try {
     host_config.theme = avui::style::Theme::from_json(theme_document);
   } catch (const std::exception &error) {
-    throw ThemeOverrideError(ThemeOverrideError::Kind::Invalid, *theme,
+    throw ThemeOverrideError(ThemeOverrideError::Kind::Invalid, requested,
                              error.what());
   }
 }

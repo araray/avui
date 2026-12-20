@@ -4,6 +4,40 @@ application:
   id: com.example.avui-live-stream
   profile: dashboard
 
+# Night radio. Run with --colors truecolor for the full palette.
+# The inline default is selected automatically. Tab moves the focus color.
+themes:
+  - name: default
+    styles:
+      defaults: {fg: {r: 255, g: 240, b: 232}, bg: {r: 17, g: 22, b: 46}}
+      glyphs: {requested: light, sets: [ascii, light]}
+      overlays:
+        focus: {fg: {r: 83, g: 231, b: 214}, attrs: [bold]}
+        error: {fg: {r: 254, g: 213, b: 97}, attrs: [bold]}
+        stale: {fg: {r: 215, g: 170, b: 255}, attrs: [italic]}
+      classes:
+        - class: meter
+          parts:
+            - {part: fill, style: {fg: {r: 83, g: 231, b: 214}, attrs: [bold]}}
+            - {part: track, style: {fg: {r: 215, g: 170, b: 255}}}
+            - {part: label, style: {fg: {r: 255, g: 240, b: 232}, attrs: [bold]}}
+        - class: readings
+          parts:
+            - {part: header, style: {fg: {r: 255, g: 133, b: 141}, attrs: [bold]}}
+            - {part: zebra, style: {bg: {r: 39, g: 50, b: 88}}}
+            - {part: cursor-row, style: {fg: {r: 17, g: 22, b: 46}, bg: {r: 83, g: 231, b: 214}, attrs: [bold]}}
+            - {part: selected, style: {fg: {r: 17, g: 22, b: 46}, bg: {r: 254, g: 213, b: 97}, attrs: [bold]}}
+        # The live command emits "hot" at 80% and above, otherwise "nominal".
+        - class: thermal
+          parts:
+            - {part: highlight-hot, style: {bg: {r: 255, g: 133, b: 141}, fg: {r: 17, g: 22, b: 46}, attrs: [bold]}}
+            - {part: highlight-nominal, style: {fg: {r: 83, g: 231, b: 214}, attrs: [bold]}}
+      rules:
+        - {selector: "#title", style: {fg: {r: 17, g: 22, b: 46}, bg: {r: 255, g: 133, b: 141}, attrs: [bold]}}
+        - {selector: ".panel", style: {fg: {r: 215, g: 170, b: 255}}}
+        - {selector: ".summary", style: {fg: {r: 254, g: 213, b: 97}}}
+        - {selector: "#status", style: {fg: {r: 17, g: 22, b: 46}, bg: {r: 83, g: 231, b: 214}, attrs: [bold]}}
+
 providers:
   events:
     type: command-stream
@@ -133,7 +167,7 @@ views:
         children:
           - type: label
             id: title
-            text: "Live telemetry — three concurrent streams with bounded fan-out"
+            text: "✦    P U L S O     /     LIVE TELEMETRY    •    03 STREAMS"
             align: center
           - type: split
             id: workspace
@@ -148,18 +182,21 @@ views:
                 tracks: ["cells(5)", fill]
                 children:
                   - type: frame
+                    tags: [panel]
                     id: metric-frame
                     title: Current synthetic load
                     footer: "One provider fans out to scalar + stream models"
                     padding: 1
                     children:
                       - type: progress-bar
+                        tags: [meter]
                         id: metric-bar
                         model: model:metric-percent
                         min: 0
                         max: 100
                         label: "Load"
                   - type: frame
+                    tags: [panel]
                     id: metric-log-frame
                     title: Metric stream
                     footer: "Newest 80 records retained; follow mode enabled"
@@ -167,6 +204,10 @@ views:
                     children:
                       - type: text-view
                         id: metric-log-view
+                        tags: [thermal]
+                        highlight:
+                          - {name: hot, needle: hot}
+                          - {name: nominal, needle: nominal}
                         model: model:metric-log
                         wrap: word
                         follow: true
@@ -179,12 +220,14 @@ views:
                 minima: [9, 7]
                 children:
                   - type: frame
+                    tags: [panel]
                     id: event-frame
                     title: Event timeline
                     footer: "Append binding + drop-oldest table buffer"
                     padding: 1
                     children:
                       - type: table
+                        tags: [readings]
                         id: event-table
                         model: model:event-rows
                         row_key: tick
@@ -193,12 +236,14 @@ views:
                         selection: row
                         show_counts: true
                   - type: frame
+                    tags: [panel]
                     id: worker-frame
                     title: Worker state
                     footer: "Upsert preserves one stable row per worker"
                     padding: 1
                     children:
                       - type: table
+                        tags: [readings]
                         id: worker-table
                         model: model:worker-rows
                         row_key: worker

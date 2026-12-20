@@ -98,6 +98,7 @@ def test_constructs_every_checked_declarative_application() -> None:
         providers.close()
 
     assert counts == {
+        "arco.yaml": 1,
         "dashboard.yaml": 6,
         "disk_usage.yaml": 5,
         "disco.yaml": 0,

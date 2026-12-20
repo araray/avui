@@ -104,3 +104,28 @@ def test_yaml_gallery_focus_query_and_explicit_widget_target() -> None:
         assert bike.checked
     finally:
         host.close()
+
+def test_arco_stock_renderers_produce_text_and_color_without_callbacks() -> None:
+    path = GALLERY / "studio/arco.yaml"
+    loaded = load_fully_validated_app(path)
+    assert loaded.ok and loaded.plan and loaded.source.document
+    text = render_plain_frame(
+        loaded.plan, loaded.source.document, path, viewport=Size(96, 26)
+    )
+    assert "▁" in text and "█" in text
+    assert "Tonight under the palms." in text and "**Tonight**" not in text
+    assert "########.. 82%" in text and "73%" in text
+    assert "[ Gasômetro ]" in text and "[ 00h  DJ Maré ]" in text
+    host = DeclarativeRuntimeHost(
+        loaded.plan, loaded.source.document, path,
+        RuntimeHostConfig(activate_providers=False, persistence_enabled=False),
+        HeadlessBackend(HeadlessConfig(Size(96, 26))),
+    )
+    try:
+        host.start()
+        mast = host.tree.find("mast")
+        water = host.tree.find("water")
+        assert mast and water
+        assert mast.resolved_style().fg != water.resolved_style().fg
+    finally:
+        host.close()

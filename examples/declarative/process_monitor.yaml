@@ -4,6 +4,35 @@ application:
   id: com.example.avui-process-monitor
   profile: dashboard
 
+# Wind on the lagoon. Run with --colors truecolor for the full palette.
+# The inline default is selected automatically. Tab moves the focus color.
+themes:
+  - name: default
+    styles:
+      defaults: {fg: {r: 226, g: 255, b: 248}, bg: {r: 6, g: 38, b: 46}}
+      glyphs: {requested: light, sets: [ascii, light]}
+      overlays:
+        focus: {fg: {r: 232, g: 237, b: 100}, attrs: [bold]}
+        error: {fg: {r: 255, g: 153, b: 124}, attrs: [bold]}
+        stale: {fg: {r: 135, g: 198, b: 255}, attrs: [italic]}
+      classes:
+        - class: meter
+          parts:
+            - {part: fill, style: {fg: {r: 232, g: 237, b: 100}, attrs: [bold]}}
+            - {part: track, style: {fg: {r: 135, g: 198, b: 255}}}
+            - {part: label, style: {fg: {r: 226, g: 255, b: 248}, attrs: [bold]}}
+        - class: readings
+          parts:
+            - {part: header, style: {fg: {r: 82, g: 228, b: 218}, attrs: [bold]}}
+            - {part: zebra, style: {bg: {r: 20, g: 64, b: 74}}}
+            - {part: cursor-row, style: {fg: {r: 6, g: 38, b: 46}, bg: {r: 232, g: 237, b: 100}, attrs: [bold]}}
+            - {part: selected, style: {fg: {r: 6, g: 38, b: 46}, bg: {r: 255, g: 153, b: 124}, attrs: [bold]}}
+      rules:
+        - {selector: "#title", style: {fg: {r: 6, g: 38, b: 46}, bg: {r: 82, g: 228, b: 218}, attrs: [bold]}}
+        - {selector: ".panel", style: {fg: {r: 135, g: 198, b: 255}}}
+        - {selector: ".summary", style: {fg: {r: 255, g: 153, b: 124}}}
+        - {selector: "#status", style: {fg: {r: 6, g: 38, b: 46}, bg: {r: 232, g: 237, b: 100}, attrs: [bold]}}
+
 providers:
   processes:
     type: command
@@ -99,7 +128,7 @@ views:
         children:
           - type: label
             id: title
-            text: "Process operations — processes, memory pressure, and sessions"
+            text: "✦    V E N T O     /     PROCESS MONITOR    •    LINUX"
             align: center
           - type: split
             id: workspace
@@ -114,24 +143,28 @@ views:
                 tracks: ["cells(5)", fill]
                 children:
                   - type: frame
+                    tags: [panel]
                     id: memory-frame
                     title: Memory pressure
                     footer: "Live /proc/meminfo calculation"
                     padding: 1
                     children:
                       - type: progress-bar
+                        tags: [meter]
                         id: memory-bar
                         model: model:memory-percent
                         min: 0
                         max: 100
                         label: "RAM used"
                   - type: frame
+                    tags: [panel]
                     id: sessions-frame
                     title: Login sessions
                     footer: "who — user names with stable terminal identity"
                     padding: 1
                     children:
                       - type: list-view
+                        tags: [summary]
                         id: session-list
                         model: model:session-items
                         row_key: terminal
@@ -140,12 +173,14 @@ views:
                         show_count: true
                         empty_text: "No interactive login sessions"
               - type: frame
+                tags: [panel]
                 id: process-frame
                 title: Running processes
                 footer: "ps refreshes every 2 seconds; sort and selection remain local"
                 padding: 1
                 children:
                   - type: table
+                    tags: [readings]
                     id: process-table
                     model: model:process-rows
                     row_key: pid

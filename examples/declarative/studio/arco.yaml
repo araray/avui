@@ -1,0 +1,142 @@
+# Arco • a pocket festival programme. Works offline in both runtimes.
+# Run at 92 x 24 with --colors truecolor. Move the cursor and Tab across panes.
+schema: avui.app/v1
+application: {name: Arco, id: org.avui.arco, profile: trusted}
+
+models:
+  bulletin:
+    type: stream
+    values:
+      - text: |
+          # Baile da Orla
+
+          **Tonight** under the palms.
+
+          - 19h  Fita Azul
+          - 21h  Lua Rosa
+          - 23h  Os Cometas
+
+          > Last ferry at midnight.
+
+          [See the programme](https://example.org/orla)
+  venues:
+    type: keyed-list
+    key: label
+    values: [{label: Gasômetro}, {label: Redenção}, {label: Bom Fim}]
+  gates:
+    type: table
+    key: name
+    columns:
+      - {key: name, name: STAGE, type: string, width: "fr(1)"}
+      - {key: seats, name: OCCUPANCY, type: int, width: "cells(18)"}
+      - {key: sound, name: GAIN, type: int, width: "cells(7)"}
+    values:
+      - {name: Pôr do Sol, seats: 82, sound: 73}
+      - {name: Cais, seats: 46, sound: 68}
+      - {name: Planetário, seats: 19, sound: 55}
+  acts:
+    type: table
+    key: name
+    columns:
+      - {key: name, name: LATE SETS, type: string, width: "fr(1)"}
+    values: [{name: 00h  DJ Maré}, {name: 01h  Clube do Sul}]
+
+themes:
+  - name: default
+    styles:
+      defaults: {fg: {r: 250, g: 233, b: 210}, bg: {r: 23, g: 16, b: 49}}
+      glyphs: {requested: light, sets: [ascii, light]}
+      overlays:
+        focus: {fg: {r: 131, g: 255, b: 216}, attrs: [bold]}
+      classes:
+        - class: programme
+          parts:
+            - {part: line-md-heading, style: {fg: {r: 255, g: 126, b: 167}, attrs: [bold]}}
+            - {part: span-md-bold, style: {fg: {r: 255, g: 214, b: 105}, attrs: [bold]}}
+            - {part: span-md-link, style: {fg: {r: 111, g: 227, b: 255}, attrs: [underline]}}
+        - class: gates
+          parts:
+            - {part: header, style: {fg: {r: 255, g: 214, b: 105}, attrs: [bold]}}
+            - {part: cursor-row, style: {fg: {r: 23, g: 16, b: 49}, bg: {r: 131, g: 255, b: 216}}}
+            - {part: selected, style: {fg: {r: 23, g: 16, b: 49}, bg: {r: 255, g: 126, b: 167}}}
+      rules:
+        - {selector: ".mast", style: {fg: {r: 23, g: 16, b: 49}, bg: {r: 255, g: 126, b: 167}, attrs: [bold]}}
+        - {selector: ".sun", style: {fg: {r: 255, g: 214, b: 105}, attrs: [bold]}}
+        - {selector: ".wave", style: {fg: {r: 131, g: 255, b: 216}}}
+        - {selector: ".iris", style: {fg: {r: 186, g: 154, b: 255}}}
+        - {selector: ".coral", style: {fg: {r: 255, g: 126, b: 167}}}
+        - {selector: ".foot", style: {fg: {r: 23, g: 16, b: 49}, bg: {r: 131, g: 255, b: 216}, attrs: [bold]}}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    focus: stages
+    children:
+      - type: stack
+        id: poster
+        tracks: ["cells(1)", "cells(5)", "cells(1)", fill, "cells(1)"]
+        children:
+          - {type: label, id: mast, tags: [mast], align: center, text: "✦     A R C O     •     FESTIVAL DA ORLA     /     PORTO ALEGRE     •     1987     ✦"}
+          - type: stack
+            id: skyline
+            axis: horizontal
+            tracks: [fill, "cells(23)", fill]
+            children:
+              - type: canvas
+                id: east
+                tags: [visual, iris]
+                renderer: bar-chart
+                series: [0, 0, 1, 0, 1, 2, 1, 2, 4, 2, 2, 1, 1, 2, 1, 4, 5, 3, 1, 0, 1, 2, 2, 1, 2, 3, 1, 4, 4, 2, 3, 5, 4, 4, 3, 2, 1, 0]
+              - type: stack
+                id: sun
+                tags: [sun]
+                tracks: ["cells(1)", "cells(1)", "cells(1)", "cells(1)", "cells(1)"]
+                children:
+                  - {type: label, id: arc1, tags: [sun], align: center, text: "▄▄█████▄▄"}
+                  - {type: label, id: arc2, tags: [sun], align: center, text: "▄█████████████▄"}
+                  - {type: label, id: arc3, tags: [coral], align: center, text: "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"}
+                  - {type: label, id: arc4, tags: [coral], align: center, text: "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"}
+                  - {type: label, id: arc5, tags: [iris], align: center, text: "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀"}
+              - type: canvas
+                id: west
+                tags: [visual, iris]
+                renderer: bar-chart
+                series: [0, 1, 1, 1, 1, 2, 1, 1, 3, 3, 2, 1, 1, 1, 2, 3, 5, 3, 7, 4, 4, 3, 2, 1, 4, 1, 1, 1, 2, 3, 3, 4, 1, 2, 1, 0, 0, 0]
+          - type: canvas
+            id: water
+            tags: [visual, wave]
+            renderer: sparkline
+            series: [2, 4, 2, 1, 3, 2, 1, 3, 5, 3, 2, 1, 2, 4, 3, 2, 1, 3, 2, 4, 2, 1, 2, 4, 3, 1, 3, 4, 1, 3, 2, 4, 3, 2, 1, 1, 2, 5, 3, 2, 4, 2, 1, 3, 2, 1, 3, 5, 3, 2, 1, 2, 4, 3, 2, 1, 3, 2, 4, 2, 1, 2, 4, 3, 1, 3, 4, 1, 3, 2, 4, 3, 2, 1, 1, 2, 5, 3, 2, 4, 3, 1, 3, 4, 1, 3, 2, 4, 3, 2, 1, 1, 2, 5, 3, 2, 4, 2, 1, 3]
+          - type: stack
+            id: listings
+            axis: horizontal
+            tracks: ["cells(37)", fill]
+            gap: 1
+            children:
+              - type: frame
+                id: page
+                tags: [iris]
+                title: "  01   /   AGENDA  "
+                padding: 1
+                children:
+                  - {type: markdown-view, id: story, tags: [programme], source: model:bulletin, toc: true, follow: false}
+              - type: stack
+                id: board
+                tracks: ["cells(1)", "cells(5)", "cells(1)", "cells(3)", "cells(1)", fill]
+                children:
+                  - {type: label, id: door, text: "02   /   PORTÕES", tags: [coral]}
+                  - type: table
+                    id: stages
+                    tags: [gates]
+                    model: model:gates
+                    row_key: name
+                    renderers: {seats: avui.bar, sound: avui.percent}
+                    selection: row
+                    show_counts: false
+                  - {type: label, id: line, text: "03   /   LINHA NOTURNA", tags: [sun]}
+                  - {type: list-view, id: bus, tags: [wave], model: model:venues, row_key: label, item_renderer: avui.badge}
+                  - {type: label, id: after, text: "04   /   DEPOIS DA MEIA-NOITE", tags: [coral]}
+                  - {type: table, id: sets, model: model:acts, row_key: name, row_renderer: avui.badge, header: false, show_counts: false}
+          - {type: label, id: keys, tags: [foot], text: "  ↑ ↓   Navigate       TAB   Change panel       F10   Exit"}

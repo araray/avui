@@ -129,6 +129,17 @@ def compile_initial_theme(
     force_ascii: bool,
     tags: TagIndex,
 ) -> Any:
+    # An explicit inline default is opt-in. Never select a path implicitly.
+    if selection is None and isinstance(document.value, dict):
+        themes = document.value.get("themes", [])
+        if isinstance(themes, list) and any(
+            isinstance(candidate, dict)
+            and candidate.get("name") == "default"
+            and "styles" in candidate
+            and "path" not in candidate
+            for candidate in themes
+        ):
+            selection = "default"
     # Bundled catalog tier (AVUI-STY-010): a declared inline `themes:` entry
     # keeps priority over the catalog; a bare catalog name resolves with no
     # authored file before the path fallback interprets it as a file.

@@ -4,6 +4,35 @@ application:
   id: com.example.avui-disk-usage
   profile: dashboard
 
+# Sunset at the dunes. Run with --colors truecolor for the full palette.
+# The inline default is selected automatically. Tab moves the focus color.
+themes:
+  - name: default
+    styles:
+      defaults: {fg: {r: 255, g: 232, b: 198}, bg: {r: 36, g: 22, b: 55}}
+      glyphs: {requested: light, sets: [ascii, light]}
+      overlays:
+        focus: {fg: {r: 112, g: 240, b: 188}, attrs: [bold]}
+        error: {fg: {r: 255, g: 129, b: 127}, attrs: [bold]}
+        stale: {fg: {r: 135, g: 216, b: 255}, attrs: [italic]}
+      classes:
+        - class: meter
+          parts:
+            - {part: fill, style: {fg: {r: 112, g: 240, b: 188}, attrs: [bold]}}
+            - {part: track, style: {fg: {r: 135, g: 216, b: 255}}}
+            - {part: label, style: {fg: {r: 255, g: 232, b: 198}, attrs: [bold]}}
+        - class: readings
+          parts:
+            - {part: header, style: {fg: {r: 255, g: 195, b: 84}, attrs: [bold]}}
+            - {part: zebra, style: {bg: {r: 67, g: 40, b: 86}}}
+            - {part: cursor-row, style: {fg: {r: 36, g: 22, b: 55}, bg: {r: 112, g: 240, b: 188}, attrs: [bold]}}
+            - {part: selected, style: {fg: {r: 36, g: 22, b: 55}, bg: {r: 255, g: 129, b: 127}, attrs: [bold]}}
+      rules:
+        - {selector: "#title", style: {fg: {r: 36, g: 22, b: 55}, bg: {r: 255, g: 195, b: 84}, attrs: [bold]}}
+        - {selector: ".panel", style: {fg: {r: 135, g: 216, b: 255}}}
+        - {selector: ".summary", style: {fg: {r: 255, g: 129, b: 127}}}
+        - {selector: "#status", style: {fg: {r: 36, g: 22, b: 55}, bg: {r: 112, g: 240, b: 188}, attrs: [bold]}}
+
 providers:
   filesystems:
     type: command
@@ -118,7 +147,7 @@ views:
         children:
           - type: label
             id: title
-            text: "Storage explorer — capacity, directory cost, and mount topology"
+            text: "◆    D U N A     /     STORAGE EXPLORER    •    LOCAL VOLUMES"
             align: center
           - type: split
             id: workspace
@@ -133,24 +162,28 @@ views:
                 tracks: ["cells(5)", fill]
                 children:
                   - type: frame
+                    tags: [panel]
                     id: usage-frame
                     title: Working filesystem
                     footer: "os.statvfs('.')"
                     padding: 1
                     children:
                       - type: progress-bar
+                        tags: [meter]
                         id: usage-bar
                         model: model:working-tree-percent
                         min: 0
                         max: 100
                         label: "Allocated"
                   - type: frame
+                    tags: [panel]
                     id: mounts-frame
                     title: Mount targets
                     footer: "findmnt -rn -o TARGET"
                     padding: 1
                     children:
                       - type: list-view
+                        tags: [summary]
                         id: mount-list
                         model: model:mount-items
                         row_key: label
@@ -165,12 +198,14 @@ views:
                 minima: [9, 7]
                 children:
                   - type: frame
+                    tags: [panel]
                     id: filesystem-frame
                     title: Filesystem capacity
                     footer: "df -Pk — refreshes every 10 seconds"
                     padding: 1
                     children:
                       - type: table
+                        tags: [readings]
                         id: filesystem-table
                         model: model:filesystem-rows
                         row_key: mount
@@ -180,12 +215,14 @@ views:
                         pin_columns: 1
                         show_counts: true
                   - type: frame
+                    tags: [panel]
                     id: directory-frame
                     title: Immediate directory sizes
                     footer: "du -k --max-depth=1 ."
                     padding: 1
                     children:
                       - type: table
+                        tags: [readings]
                         id: directory-table
                         model: model:directory-rows
                         row_key: path

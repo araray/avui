@@ -123,6 +123,7 @@ def test_constructs_every_checked_in_declarative_example() -> None:
         assert all(view.roots for view in forest.views)
 
     assert counts == {
+        "arco.yaml": 23,
         "dashboard.yaml": 13,
         "disk_usage.yaml": 14,
         "disco.yaml": 38,
@@ -340,3 +341,40 @@ def test_widget_forest_close_is_child_first_idempotent_and_terminal() -> None:
         widget is not None and widget.lifecycle is Lifecycle.DISPOSED
         for widget in widgets
     )
+
+
+@pytest.mark.parametrize(
+    ("mapping", "message"),
+    [
+        ("missing: avui.label", "existing column"),
+        ("name: {code: invalid}", "nonempty renderer name"),
+        ("name: avui.badge", "conflicts with column"),
+    ],
+)
+def test_table_renderer_mapping_rejects_bad_names_and_conflicts(
+    tmp_path: Path, mapping: str, message: str
+) -> None:
+    path = tmp_path / "renderers.yaml"
+    path.write_text(
+        """
+schema: avui.app/v1
+application: {name: Renderer, id: org.avui.test, profile: trusted}
+models:
+  venues:
+    type: table
+    key: name
+    columns: [{key: name, name: Venue, type: string}]
+views:
+  main:
+    children:
+      - type: table
+        id: display
+        model: model:venues
+        row_key: name
+        columns: [{key: name, cell_renderer: avui.label}]
+        renderers: {MAP}
+""".replace("MAP", mapping),
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeConstructionError, match=message):
+        _forest(_plan(path))
