@@ -1,0 +1,18 @@
+schema: avui.app/v1
+application: {name: dock, id: org.avui.sample-dock, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: dock
+        tags: [sample]
+        id: chrome
+        edges: [top, fill, bottom]
+        extents: ["cells(1)", fill, "cells(1)"]
+        children:
+          - {type: label, id: title, text: Header}
+          - {type: label, id: middle, text: Workspace}
+          - {type: label, id: end, text: Footer}

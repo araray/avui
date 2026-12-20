@@ -1,0 +1,18 @@
+schema: avui.app/v1
+application: {name: overlay, id: org.avui.sample-overlay, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: overlay
+        tags: [sample]
+        id: badges
+        placements:
+          - {x: 0, y: 0, width: 20, height: 1}
+        children:
+          - type: label
+            id: badge
+            text: live

@@ -1,0 +1,15 @@
+schema: avui.app/v1
+application: {name: status-bar, id: org.avui.sample-status-bar, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: status-bar
+        tags: [sample]
+        id: status
+        fields:
+          - {id: mode, text: NORMAL, align: left, width: auto}
+          - {id: health, state: loading, align: right, width: flex, detail: connecting}

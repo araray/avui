@@ -17,21 +17,44 @@ article img{width:100%;display:block;margin:24px 0;border-radius:4px}.hint{borde
 .code,.description{min-width:0}.code{padding:10px 20px 14px;border-top:5px solid #2457a1;border-radius:5px}
 pre{white-space:pre;overflow:auto;padding:0 0 12px;margin:5px 0}code{font:14px/1.65 'JetBrains Mono',monospace}
 @media(max-width:850px){article{display:block;scroll-margin-top:150px}.code{margin-top:22px}output{font-size:13px}select{max-width:42%}}
+article img[hidden]{display:none}.yaml-preview{margin:22px 0}
+.yaml-preview pre{margin:12px 0;padding:16px;background:#101529;color:#ffe4b3;border-radius:4px}
 </style>
 <header><div><img src="../../branding/logo/avui-wordmark.svg" alt="AVUI">
-<h1>The component manual</h1><p>Browse 35 built-in widgets. Inspect the frame, compare Python with C++ and try one small change. Captures use the Python host. The native diff heading and inspector widths differ.</p>
+<h1>The component manual</h1><p>Explore 35 built-in widgets in Python, C++ and YAML. Choose YAML to download a complete screen and see its own first frame. The Python and C++ tabs share the Python gallery image. The native diff heading and inspector widths differ.</p>
+<p>Run a downloaded screen with <code>avui run NAME.yaml --trust trusted --render-once</code> after reviewing it. Omit <code>--render-once</code> to interact. Press F10 to quit.</p>
+<a href="../guides/yaml-gallery.md">Full YAML applications</a> ·
 <a href="components.md">Setup and host conventions</a> · <a href="../../examples/components/gallery.py">Python source</a> · <a href="../../examples/components/gallery.cpp">C++ source</a></div></header>
 <nav><div><input aria-label="Find a widget" placeholder="Find a widget or a method…" type="search"><select aria-label="Filter by section"><option value="">All sections</option><option>Text and input</option><option>Feedback</option><option>Layout</option><option>Collections</option><option>Choices and overlays</option><option>Drawing</option><option>Agent sessions</option></select><output aria-live="polite">35 / 35</output></div></nav>
 <main><article id="label" data-section="Text and input">
 <div class="description"><small>01 / Text and input</small>
 <h2><a href="#label">label</a></h2><p>Show a short, read-only caption. The text constructor gives the label content and a stable ID in one step.</p>
-<img src="../assets/widgets/label.png" alt="label committed terminal frame">
+<img src="../assets/widgets/label.png" alt="label committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>                                Storage explorer</code></pre>
+<a href="../demos/yaml/label.yaml" download>Download label.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Narrow the viewport until the greeting no longer fits. Compare wrapping with ellipsis. Keep the same ID when translating the caption.</p>
 <a href="widget-reference.md#label">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def label():
     return w.Label(&quot;Bom dia, Porto Alegre!&quot;, id=&quot;welcome&quot;)</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: label, id: org.avui.sample-label, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: label
+        tags: [sample]
+        id: title
+        text: &quot;Storage explorer&quot;
+        align: center
+        max_length: 60
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Label&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_text(&quot;Bom dia, Porto Alegre!&quot;);
@@ -39,15 +62,33 @@ root = std::move(item);</code></pre></div></article>
 <article id="button" data-section="Text and input">
 <div class="description"><small>02 / Text and input</small>
 <h2><a href="#button">button</a></h2><p>Present a single action. The brackets belong to the widget. Its text describes the outcome of activation.</p>
-<img src="../assets/widgets/button.png" alt="button committed terminal frame">
+<img src="../assets/widgets/button.png" alt="button committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>[Quit]</code></pre>
+<a href="../demos/yaml/button.yaml" download>Download button.yaml</a></div>
 <p class="hint"><strong>Try it</strong> The sample only paints a button. In an application bind it to a registered command, then test focused Enter, pointer activation and a second press while busy.</p>
 <a href="widget-reference.md#button">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def button():
     v = w.Button(C(&quot;play&quot;))
     v.set_text(&quot;Play next track&quot;)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: button, id: org.avui.sample-button, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: button
+        tags: [sample]
+        id: close
+        text: Quit
+        command: command:app.quit
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Button&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_text(&quot;Play next track&quot;);
@@ -55,16 +96,33 @@ root = std::move(item);</code></pre></div></article>
 <article id="checkbox" data-section="Text and input">
 <div class="description"><small>03 / Text and input</small>
 <h2><a href="#checkbox">checkbox</a></h2><p>Represent an independent decision. The mark carries the state even when the terminal drops color.</p>
-<img src="../assets/widgets/checkbox.png" alt="checkbox committed terminal frame">
+<img src="../assets/widgets/checkbox.png" alt="checkbox committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>[ ] Verbose output</code></pre>
+<a href="../demos/yaml/checkbox.yaml" download>Download checkbox.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Clear the initial check and compare the two frames. Use separate IDs for independent choices so one change cannot overwrite another.</p>
 <a href="widget-reference.md#checkbox">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def checkbox():
     v = w.Checkbox(C(&quot;picnic&quot;))
     v.set_label(&quot;Pack the picnic basket&quot;)
     v.set_checked(True)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: checkbox, id: org.avui.sample-checkbox, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: checkbox
+        tags: [sample]
+        id: verbose
+        label: Verbose output
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Checkbox&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_label(&quot;Pack the picnic basket&quot;);
@@ -73,16 +131,34 @@ root = std::move(item);</code></pre></div></article>
 <article id="toggle" data-section="Text and input">
 <div class="description"><small>04 / Text and input</small>
 <h2><a href="#toggle">toggle</a></h2><p>Expose a persistent on/off mode with an explicit word. The label names the thing being switched.</p>
-<img src="../assets/widgets/toggle.png" alt="toggle committed terminal frame">
+<img src="../assets/widgets/toggle.png" alt="toggle committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>&lt;off&gt; Follow output</code></pre>
+<a href="../demos/yaml/toggle.yaml" download>Download toggle.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Switch the value to false. If applying that change can fail, restore the last confirmed state and show the reason near the control.</p>
 <a href="widget-reference.md#toggle">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def toggle():
     v = w.Toggle(C(&quot;radio&quot;))
     v.set_label(&quot;Radio Sul&quot;)
     v.set_checked(True)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: toggle, id: org.avui.sample-toggle, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: toggle
+        tags: [sample]
+        id: follow
+        label: Follow output
+        checked: false
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Toggle&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_label(&quot;Radio Sul&quot;);
@@ -91,11 +167,15 @@ root = std::move(item);</code></pre></div></article>
 <article id="radio-group" data-section="Text and input">
 <div class="description"><small>05 / Text and input</small>
 <h2><a href="#radio-group">radio-group</a></h2><p>Offer mutually exclusive options with stable values. The filled circle identifies the selection and the leading pointer marks the cursor.</p>
-<img src="../assets/widgets/radio-group.png" alt="radio-group committed terminal frame">
+<img src="../assets/widgets/radio-group.png" alt="radio-group committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>  (*) Five minutes
+  ( ) One hour</code></pre>
+<a href="../demos/yaml/radio-group.yaml" download>Download radio-group.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Reorder the options after selecting juice. A saved value should follow the drink across translation and reordering.</p>
 <a href="widget-reference.md#radio-group">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def radio_group():
     v = w.RadioGroup(C(&quot;drink&quot;))
     v.set_options(
@@ -103,6 +183,23 @@ root = std::move(item);</code></pre></div></article>
     )
     v.set_value(&quot;juice&quot;)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: radio-group, id: org.avui.sample-radio-group, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: radio-group
+        tags: [sample]
+        id: window
+        options:
+          - {value: &quot;5m&quot;, label: Five minutes}
+          - {value: &quot;1h&quot;, label: One hour}
+        value: &quot;5m&quot;
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;RadioGroup&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_options({{&quot;tea&quot;, &quot;Mate&quot;}, {&quot;juice&quot;, &quot;Orange juice&quot;}});
@@ -111,16 +208,35 @@ root = std::move(item);</code></pre></div></article>
 <article id="text-input" data-section="Text and input">
 <div class="description"><small>06 / Text and input</small>
 <h2><a href="#text-input">text-input</a></h2><p>Edit a single line. The value takes precedence over placeholder text. Accented characters here exercise the UTF-8 path.</p>
-<img src="../assets/widgets/text-input.png" alt="text-input committed terminal frame">
+<img src="../assets/widgets/text-input.png" alt="text-input committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>filter items</code></pre>
+<a href="../demos/yaml/text-input.yaml" download>Download text-input.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Clear the value to see the hint. Test deletion around an accented grapheme. Give the field a persistent visible label when the hint disappears.</p>
 <a href="widget-reference.md#text-input">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def text_input():
     v = w.TextInput(C(&quot;name&quot;))
     v.set_placeholder(&quot;Station name&quot;)
     v.set_value(&quot;Rádio Guaíba&quot;)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: text-input, id: org.avui.sample-text-input, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: text-input
+        tags: [sample]
+        id: query
+        placeholder: filter items
+        max_length: 120
+        mode: uncontrolled
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;TextInput&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_placeholder(&quot;Station name&quot;);
@@ -129,11 +245,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="text-area" data-section="Text and input">
 <div class="description"><small>07 / Text and input</small>
 <h2><a href="#text-area">text-area</a></h2><p>Keep a multiline draft. The line-number gutter reduces the width left for content.</p>
-<img src="../assets/widgets/text-area.png" alt="text-area committed terminal frame">
+<img src="../assets/widgets/text-area.png" alt="text-area committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>An empty editor starts with no text. Type into the live control.</p><pre><code>(empty first frame)</code></pre>
+<a href="../demos/yaml/text-area.yaml" download>Download text-area.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Try a long third line and narrow the viewport. Compare a wrapped continuation with a stored newline before using screen rows as document positions.</p>
 <a href="widget-reference.md#text-area">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def text_area():
     v = w.TextArea(C(&quot;draft&quot;))
     v.set_line_numbers(True)
@@ -141,6 +260,22 @@ root = std::move(item);</code></pre></div></article>
         &quot;Things for the trail\nWater, map, bergamotas\nMeet at the pier at 09:00&quot;
     )
     return v</code></pre>
+<pre class="yaml" hidden><code># An empty editor starts with no text. Type into the live control.
+schema: avui.app/v1
+application: {name: text-area, id: org.avui.sample-text-area, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: text-area
+        tags: [sample]
+        id: notes
+        wrap: word
+        selectable: true
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;TextArea&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_line_numbers(true);
@@ -150,15 +285,43 @@ root = std::move(item);</code></pre></div></article>
 <article id="text-view" data-section="Text and input">
 <div class="description"><small>08 / Text and input</small>
 <h2><a href="#text-view">text-view</a></h2><p>Present a read-only log. The example supplies a complete string to the text buffer in one operation.</p>
-<img src="../assets/widgets/text-view.png" alt="text-view committed terminal frame">
+<img src="../assets/widgets/text-view.png" alt="text-view committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>{&quot;id&quot;:1,&quot;text&quot;:&quot;First stop: Orla&quot;}
+{&quot;id&quot;:2,&quot;text&quot;:&quot;Next stop: Redenção&quot;}</code></pre>
+<a href="../demos/yaml/text-view.yaml" download>Download text-view.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Append another line after scrolling back. Decide whether the view should follow the tail or preserve the reader’s earlier position.</p>
 <a href="widget-reference.md#text-view">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def text_view():
     v = w.TextView(C(&quot;log&quot;))
     v.set_text(&quot;08:15   Opened the studio\n08:18   Tuned to Radio Sul\n08:20   On air!&quot;)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: text-view, id: org.avui.sample-text-view, profile: trusted}
+
+models:
+  demo.stream:
+    type: stream
+    key: id
+    values:
+      - {id: 1, text: &quot;First stop: Orla&quot;}
+      - {id: 2, text: &quot;Next stop: Redenção&quot;}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: text-view
+        tags: [sample]
+        id: log-view
+        model: model:demo.stream
+        wrap: none
+        follow: true
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;TextView&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_text(&quot;08:15   Opened the studio\n08:18   Tuned to Radio Sul\n08:20   &quot;
@@ -167,17 +330,46 @@ root = std::move(item);</code></pre></div></article>
 <article id="markdown-view" data-section="Text and input">
 <div class="description"><small>09 / Text and input</small>
 <h2><a href="#markdown-view">markdown-view</a></h2><p>Render structured prose in terminal cells. The source includes a heading, list, emphasis and inline code.</p>
-<img src="../assets/widgets/markdown-view.png" alt="markdown-view committed terminal frame">
+<img src="../assets/widgets/markdown-view.png" alt="markdown-view committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>Use the Python CLI. The native runner currently fails while reading highlight.</p><pre><code>{&quot;id&quot;:1,&quot;text&quot;:&quot;First stop: Orla&quot;}
+{&quot;id&quot;:2,&quot;text&quot;:&quot;Next stop: Redenção&quot;}</code></pre>
+<a href="../demos/yaml/markdown-view.yaml" download>Download markdown-view.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Inspect the actual projected lines. Test a narrow width and an oversized block before relying on desktop Markdown conventions. The native class name is lowercase markdown_view.</p>
 <a href="widget-reference.md#markdown-view">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def markdown_view():
     v = w.MarkdownView(C(&quot;notes&quot;))
     v.set_markdown(
         &quot;# Weekend in the south\n\n* Bring **fruit**\n* Take the ferry\n\n`meet 09:00`&quot;
     )
     return v</code></pre>
+<pre class="yaml" hidden><code># Use the Python CLI. The native runner currently fails while reading highlight.
+schema: avui.app/v1
+application: {name: markdown-view, id: org.avui.sample-markdown-view, profile: trusted}
+
+models:
+  demo.stream:
+    type: stream
+    key: id
+    values:
+      - {id: 1, text: &quot;First stop: Orla&quot;}
+      - {id: 2, text: &quot;Next stop: Redenção&quot;}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: markdown-view
+        tags: [sample]
+        id: answer
+        source: model:demo.stream
+        wrap: word
+        toc: true
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;markdown_view&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_markdown(&quot;# Weekend in the south\n\n* Bring **fruit**\n* Take the &quot;
@@ -186,17 +378,40 @@ root = std::move(item);</code></pre></div></article>
 <article id="progress-bar" data-section="Feedback">
 <div class="description"><small>10 / Feedback</small>
 <h2><a href="#progress-bar">progress-bar</a></h2><p>Express bounded progress in domain units. Nine of twelve produces a three-quarter fill. The label is laid over the bar.</p>
-<img src="../assets/widgets/progress-bar.png" alt="progress-bar committed terminal frame">
+<img src="../assets/widgets/progress-bar.png" alt="progress-bar committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>█████████████████████████████████(format error)███████░░░░░░░░░░░░░░░░░░░░░░░░░░</code></pre>
+<a href="../demos/yaml/progress-bar.yaml" download>Download progress-bar.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Set the value to zero and then to twelve. Distinguish an unknown total from zero progress. Use indeterminate mode while an operation discovers its size.</p>
 <a href="widget-reference.md#progress-bar">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def progress_bar():
     v = w.ProgressBar(C(&quot;mix&quot;))
     v.set_range(0, 12)
     v.set_value(9)
     v.set_label(&quot;Mixing 9 of 12&quot;)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: progress-bar, id: org.avui.sample-progress-bar, profile: trusted}
+
+models:
+  demo.cpu: {type: scalar, value_type: float, value: 68}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: progress-bar
+        tags: [sample]
+        id: cpu
+        model: model:demo.cpu
+        min: 0
+        max: 100
+        formatter: percent
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;ProgressBar&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_range(0, 12);
@@ -206,11 +421,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="status-bar" data-section="Feedback">
 <div class="description"><small>11 / Feedback</small>
 <h2><a href="#status-bar">status-bar</a></h2><p>Anchor a compact field to the right while a flexible title takes the remaining space. Field IDs separate updates from position.</p>
-<img src="../assets/widgets/status-bar.png" alt="status-bar committed terminal frame">
+<img src="../assets/widgets/status-bar.png" alt="status-bar committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>NORMAL                                                                  loading…</code></pre>
+<a href="../demos/yaml/status-bar.yaml" download>Download status-bar.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Replace the title with a long track name. Check which field loses space and whether the elapsed time is still readable.</p>
 <a href="widget-reference.md#status-bar">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def status_bar():
     v = w.StatusBar(C(&quot;status&quot;))
     v.set_fields(
@@ -220,6 +438,22 @@ root = std::move(item);</code></pre></div></article>
         ]
     )
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: status-bar, id: org.avui.sample-status-bar, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: status-bar
+        tags: [sample]
+        id: status
+        fields:
+          - {id: mode, text: NORMAL, align: left, width: auto}
+          - {id: health, state: loading, align: right, width: flex, detail: connecting}
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;StatusBar&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_fields({{{&quot;id&quot;, &quot;track&quot;},
@@ -233,11 +467,37 @@ root = std::move(item);</code></pre></div></article>
 <article id="frame" data-section="Layout">
 <div class="description"><small>12 / Layout</small>
 <h2><a href="#frame">frame</a></h2><p>Surround one child with a title, inset and footer. Padding is inside the border and consumes real rows and columns.</p>
-<img src="../assets/widgets/frame.png" alt="frame committed terminal frame">
+<img src="../assets/widgets/frame.png" alt="frame committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>┌ Sensors ─────────────────────────────────────────────────────────────────────┐
+│(empty)                                                                       │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘</code></pre>
+<a href="../demos/yaml/frame.yaml" download>Download frame.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Change the padding from one to zero. Count how many rows return to the child. Avoid adding a second frame just to create a gap.</p>
 <a href="widget-reference.md#frame">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def frame():
     v = w.Frame(C(&quot;sleeve&quot;))
     v.set_title(&quot;Vinyl club&quot;)
@@ -245,6 +505,24 @@ root = std::move(item);</code></pre></div></article>
     v.set_padding(1)
     v.add_child(w.Label(&quot;Samba lunar&quot;, id=&quot;artist&quot;))
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: frame, id: org.avui.sample-frame, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: frame
+        tags: [sample]
+        id: panel
+        title: Sensors
+        children:
+          - type: label
+            id: body
+            text: (empty)
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Frame&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_title(&quot;Vinyl club&quot;);
@@ -255,17 +533,43 @@ root = std::move(item);</code></pre></div></article>
 <article id="stack" data-section="Layout">
 <div class="description"><small>13 / Layout</small>
 <h2><a href="#stack">stack</a></h2><p>Place children in source order on a single axis. This example leaves one empty row between independent labels.</p>
-<img src="../assets/widgets/stack.png" alt="stack committed terminal frame">
+<img src="../assets/widgets/stack.png" alt="stack committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>First
+Second</code></pre>
+<a href="../demos/yaml/stack.yaml" download>Download stack.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Add a third child, then specify tracks if one needs a fixed extent. Gaps consume space before any flexible track can take the remainder.</p>
 <a href="widget-reference.md#stack">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def stack():
     v = w.Stack(id=&quot;shelf&quot;)
     v.set_gap(1)
     v.add_child(w.Label(&quot;01  Dawn at the pier&quot;, id=&quot;first&quot;))
     v.add_child(w.Label(&quot;02  Sunset in the hills&quot;, id=&quot;second&quot;))
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: stack, id: org.avui.sample-stack, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: stack
+        tags: [sample]
+        id: column
+        axis: vertical
+        gap: 0
+        children:
+          - type: label
+            id: first
+            text: First
+          - type: label
+            id: second
+            text: Second
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Stack&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_gap(1);
@@ -275,11 +579,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="flex" data-section="Layout">
 <div class="description"><small>14 / Layout</small>
 <h2><a href="#flex">flex</a></h2><p>Share spare width among three captions. The first two children have different grow weights while the last retains its natural width.</p>
-<img src="../assets/widgets/flex.png" alt="flex committed terminal frame">
+<img src="../assets/widgets/flex.png" alt="flex committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>One third                     Two thirds</code></pre>
+<a href="../demos/yaml/flex.yaml" download>Download flex.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Make the artist name longer. Growth weights distribute spare space after measurement, so the final widths need not have a two-to-one ratio.</p>
 <a href="widget-reference.md#flex">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def flex():
     v = w.Flex(C(&quot;line&quot;))
     v.set_gap(2)
@@ -287,6 +594,31 @@ root = std::move(item);</code></pre></div></article>
         v.add_child(w.Label(title, id=f&quot;field-{i}&quot;))
     v.set_items([FlexItem(grow=2), FlexItem(grow=1), FlexItem()])
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: flex, id: org.avui.sample-flex, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: flex
+        tags: [sample]
+        id: row
+        axis: horizontal
+        gap: 1
+        items:
+          - {grow: 1}
+          - {grow: 2}
+        children:
+          - type: label
+            id: left
+            text: One third
+          - type: label
+            id: right
+            text: Two thirds
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Flex&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_gap(2);
@@ -298,11 +630,17 @@ root = std::move(item);</code></pre></div></article>
 <article id="grid" data-section="Layout">
 <div class="description"><small>15 / Layout</small>
 <h2><a href="#grid">grid</a></h2><p>Set up two tracks in each direction, then place four cells by row and column. The first column is fixed at 18 cells.</p>
-<img src="../assets/widgets/grid.png" alt="grid committed terminal frame">
+<img src="../assets/widgets/grid.png" alt="grid committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>A                   B
+
+
+C</code></pre>
+<a href="../demos/yaml/grid.yaml" download>Download grid.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Increase the first track and watch the second move. Keep data order separate from visual placement if the reading order matters.</p>
 <a href="widget-reference.md#grid">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def grid():
     v = w.Grid(C(&quot;squares&quot;))
     v.set_columns([Length.cells(18), Length.fill()])
@@ -313,6 +651,35 @@ root = std::move(item);</code></pre></div></article>
         v.add_child(w.Label(title, id=f&quot;zone-{i}&quot;))
     v.set_placements([GridPlacement(i // 2, i % 2) for i in range(4)])
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: grid, id: org.avui.sample-grid, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: grid
+        tags: [sample]
+        id: sheet
+        rows: [&quot;cells(3)&quot;, &quot;cells(3)&quot;]
+        columns: [&quot;cells(20)&quot;, &quot;fr(1)&quot;]
+        placements:
+          - {row: 0, column: 0}
+          - {row: 0, column: 1}
+          - {row: 1, column: 0, column_span: 2}
+        children:
+          - type: label
+            id: a
+            text: A
+          - type: label
+            id: b
+            text: B
+          - type: label
+            id: c
+            text: C
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Grid&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_columns({Length::cells(18), Length::fill()});
@@ -326,11 +693,37 @@ root = std::move(item);</code></pre></div></article>
 <article id="dock" data-section="Layout">
 <div class="description"><small>16 / Layout</small>
 <h2><a href="#dock">dock</a></h2><p>Reserve a header and footer at opposite edges before giving a body the remaining rectangle. All three arrays follow child order.</p>
-<img src="../assets/widgets/dock.png" alt="dock committed terminal frame">
+<img src="../assets/widgets/dock.png" alt="dock committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>Header
+Workspace
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Footer</code></pre>
+<a href="../demos/yaml/dock.yaml" download>Download dock.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Reduce the height to three rows. Keep the fill child last so earlier reservations remain visible.</p>
 <a href="widget-reference.md#dock">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def dock():
     v = w.Dock(C(&quot;page&quot;))
     v.set_edges([DockEdge.TOP, DockEdge.BOTTOM, DockEdge.FILL])
@@ -342,6 +735,25 @@ root = std::move(item);</code></pre></div></article>
     ]:
         v.add_child(w.Label(text, id=key))
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: dock, id: org.avui.sample-dock, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: dock
+        tags: [sample]
+        id: chrome
+        edges: [top, fill, bottom]
+        extents: [&quot;cells(1)&quot;, fill, &quot;cells(1)&quot;]
+        children:
+          - {type: label, id: title, text: Header}
+          - {type: label, id: middle, text: Workspace}
+          - {type: label, id: end, text: Footer}
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Dock&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_edges({DockEdge::Top, DockEdge::Bottom, DockEdge::Fill});
@@ -353,17 +765,66 @@ root = std::move(item);</code></pre></div></article>
 <article id="split" data-section="Layout">
 <div class="description"><small>17 / Layout</small>
 <h2><a href="#split">split</a></h2><p>Divide a surface into a narrow list and a wider preview. The divider uses part of the available width.</p>
-<img src="../assets/widgets/split.png" alt="split committed terminal frame">
+<img src="../assets/widgets/split.png" alt="split committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>Side                      │Main
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │
+                          │</code></pre>
+<a href="../demos/yaml/split.yaml" download>Download split.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Adjust weights and minima together. Dragging a divider or restoring its position on a smaller terminal can expose an impossible minimum.</p>
 <a href="widget-reference.md#split">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def split():
     v = w.SplitPane(C(&quot;splitter&quot;))
     v.set_weights([1, 2])
     v.add_child(w.Label(&quot;01  Pampa&quot;, id=&quot;item&quot;))
     v.add_child(w.Label(&quot;A walk in the morning sun&quot;, id=&quot;preview&quot;))
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: split, id: org.avui.sample-split, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: split
+        tags: [sample]
+        id: workspace
+        axis: horizontal
+        weights: [1, 2]
+        minima: [24, 48]
+        children:
+          - type: label
+            id: side
+            text: Side
+          - type: label
+            id: main
+            text: Main
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;SplitPane&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_weights({1, 2});
@@ -373,11 +834,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="overlay" data-section="Layout">
 <div class="description"><small>18 / Layout</small>
 <h2><a href="#overlay">overlay</a></h2><p>Paint a badge over an existing row. The second child occupies a rectangle starting at column 22.</p>
-<img src="../assets/widgets/overlay.png" alt="overlay committed terminal frame">
+<img src="../assets/widgets/overlay.png" alt="overlay committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>live</code></pre>
+<a href="../demos/yaml/overlay.yaml" download>Download overlay.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Reverse child order and inspect what disappears. A visual overlay alone provides no focus trap. Use a dialog when the user must make a decision first.</p>
 <a href="widget-reference.md#overlay">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def overlay():
     v = w.Overlay(C(&quot;layers&quot;))
     v.add_child(w.Label(&quot;Street market ............................&quot;, id=&quot;base&quot;))
@@ -389,6 +853,25 @@ root = std::move(item);</code></pre></div></article>
         ]
     )
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: overlay, id: org.avui.sample-overlay, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: overlay
+        tags: [sample]
+        id: badges
+        placements:
+          - {x: 0, y: 0, width: 20, height: 1}
+        children:
+          - type: label
+            id: badge
+            text: live
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Overlay&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.add_child(caption(&quot;base&quot;, &quot;Street market ............................&quot;));
@@ -398,17 +881,41 @@ root = std::move(item);</code></pre></div></article>
 <article id="tabs" data-section="Layout">
 <div class="description"><small>19 / Layout</small>
 <h2><a href="#tabs">tabs</a></h2><p>Hold multiple pages in one region. Index one selects the second page before the initial paint. This example shows the active content.</p>
-<img src="../assets/widgets/tabs.png" alt="tabs committed terminal frame">
+<img src="../assets/widgets/tabs.png" alt="tabs committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>First tab</code></pre>
+<a href="../demos/yaml/tabs.yaml" download>Download tabs.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Change the index to zero. If you need visible navigation chrome, compose it with the page region and wire the activation command explicitly.</p>
 <a href="widget-reference.md#tabs">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def tabs():
     v = w.Tabs(C(&quot;albums&quot;))
     v.add_child(w.Label(&quot;Sunrise at the pier&quot;, id=&quot;first&quot;))
     v.add_child(w.Label(&quot;Now playing   /   Samba lunar&quot;, id=&quot;second&quot;))
     v.set_active_index(1)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: tabs, id: org.avui.sample-tabs, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: tabs
+        tags: [sample]
+        id: panes
+        active_index: 0
+        children:
+          - type: label
+            id: first
+            text: First tab
+          - type: label
+            id: second
+            text: Second tab
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Tabs&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.add_child(caption(&quot;first&quot;, &quot;Sunrise at the pier&quot;));
@@ -418,11 +925,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="scroll-view" data-section="Layout">
 <div class="description"><small>20 / Layout</small>
 <h2><a href="#scroll-view">scroll-view</a></h2><p>Clip a stack of twenty stops to seven rows. The child owns the content, while the viewport controls which portion is visible.</p>
-<img src="../assets/widgets/scroll-view.png" alt="scroll-view committed terminal frame">
+<img src="../assets/widgets/scroll-view.png" alt="scroll-view committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>long content</code></pre>
+<a href="../demos/yaml/scroll-view.yaml" download>Download scroll-view.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Move the viewport until the last stop appears. Test a resize while scrolled. For a large keyed collection, prefer a virtualized list over thousands of child labels.</p>
 <a href="widget-reference.md#scroll-view">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def scroll_view():
     v = w.ScrollView(C(&quot;viewport&quot;))
     v.add_child(
@@ -435,6 +945,25 @@ root = std::move(item);</code></pre></div></article>
         )
     )
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: scroll-view, id: org.avui.sample-scroll-view, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: scroll-view
+        tags: [sample]
+        id: scroller
+        scroll_y: true
+        offset_y: 0
+        children:
+          - type: label
+            id: tall
+            text: long content
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;ScrollView&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 auto list = std::make_unique&lt;Stack&gt;(config(&quot;stations&quot;));
@@ -449,11 +978,16 @@ root = std::move(item);</code></pre></div></article>
 <article id="list-view" data-section="Collections">
 <div class="description"><small>21 / Collections</small>
 <h2><a href="#list-view">list-view</a></h2><p>Display records from a keyed model. Each record supplies a stable identity and a human-readable caption.</p>
-<img src="../assets/widgets/list-view.png" alt="list-view committed terminal frame">
+<img src="../assets/widgets/list-view.png" alt="list-view committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>Orla
+Redenção
+Bom Fim</code></pre>
+<a href="../demos/yaml/list-view.yaml" download>Download list-view.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Replace the records in reverse order while keeping the keys. A selected item should retain its identity. Avoid deriving keys from positions in real feeds.</p>
 <a href="widget-reference.md#list-view">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def list_view():
     model = KeyedListModel(&quot;fruit&quot;, &quot;id&quot;)
     model.replace_all(
@@ -463,6 +997,29 @@ root = std::move(item);</code></pre></div></article>
         ]
     )
     return w.ListView(C(&quot;list&quot;), model)</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: list-view, id: org.avui.sample-list-view, profile: trusted}
+
+models:
+  demo.items:
+    type: keyed-list
+    key: label
+    values: [{label: Orla}, {label: Redenção}, {label: Bom Fim}]
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: list-view
+        tags: [sample]
+        id: mounts
+        model: model:demo.items
+        row_key: label
+        selection: single
+        filter_mode: substring
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;ListView&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.model().replace_all(
@@ -473,11 +1030,16 @@ root = std::move(item);</code></pre></div></article>
 <article id="table" data-section="Collections">
 <div class="description"><small>22 / Collections</small>
 <h2><a href="#table">table</a></h2><p>Declare the row key, column types and width policies before applying a replacement batch. Sorting can then use numeric tempo values.</p>
-<img src="../assets/widgets/table.png" alt="table committed terminal frame">
+<img src="../assets/widgets/table.png" alt="table committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>Location                                                            Used
+/                                                                   42G
+/data                                                               18G</code></pre>
+<a href="../demos/yaml/table.yaml" download>Download table.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Try 99 and 106 to reveal accidental string sorting. In C++ the model is borrowed, so its owner stays alive until the tree has unmounted the table.</p>
 <a href="widget-reference.md#table">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def table():
     model = TableModel(
         &quot;mixes&quot;,
@@ -492,6 +1054,33 @@ root = std::move(item);</code></pre></div></article>
         MergePolicy.REPLACE,
     )
     return w.Table(C(&quot;songs&quot;), model)</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: table, id: org.avui.sample-table, profile: trusted}
+
+models:
+  demo.table:
+    type: table
+    key: mount
+    columns:
+      - {key: mount, name: Location, type: string, width: &quot;fr(1)&quot;}
+      - {key: used, name: Used, type: string, width: &quot;cells(12)&quot;}
+    values: [{mount: /, used: 42G}, {mount: /data, used: 18G}]
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: table
+        tags: [sample]
+        id: filesystem-table
+        model: model:demo.table
+        row_key: mount
+        selection: row
+        pin_columns: 0
+        extra_cells: ignore
+</code></pre>
 <pre class="cpp" hidden><code>songs = std::make_unique&lt;data::TableModel&gt;(
     &quot;mixes&quot;, &quot;name&quot;,
     std::vector&lt;data::ColumnMeta&gt;{
@@ -506,11 +1095,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="tree-view" data-section="Collections">
 <div class="description"><small>23 / Collections</small>
 <h2><a href="#tree-view">tree-view</a></h2><p>Build a parent first, add two children under its key and expand the branch. The connectors show hierarchy independently of color.</p>
-<img src="../assets/widgets/tree-view.png" alt="tree-view committed terminal frame">
+<img src="../assets/widgets/tree-view.png" alt="tree-view committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>▸ Porto Alegre</code></pre>
+<a href="../demos/yaml/tree-view.yaml" download>Download tree-view.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Collapse the parent and count the visible rows. A missing parent or duplicate key is a model error. Handle that error before requesting expansion.</p>
 <a href="widget-reference.md#tree-view">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def tree_view():
     model = TreeModel(&quot;music&quot;, &quot;id&quot;)
     model.add_node({&quot;id&quot;: &quot;albums&quot;, &quot;label&quot;: &quot;Albums&quot;})
@@ -519,6 +1111,32 @@ root = std::move(item);</code></pre></div></article>
     v = w.TreeView(C(&quot;tree&quot;), model)
     v.expand(&quot;albums&quot;)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: tree-view, id: org.avui.sample-tree-view, profile: trusted}
+
+models:
+  demo.tree:
+    type: tree
+    node_key: id
+    parent_key: parent
+    values:
+      - {id: poa, parent: null, label: Porto Alegre}
+      - {id: orla, parent: poa, label: Orla}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: tree-view
+        tags: [sample]
+        id: repository-tree
+        nodes: model:demo.tree
+        node_key: id
+        lazy: false
+        connectors: auto
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;TreeView&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 std::string error;
@@ -534,11 +1152,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="select" data-section="Choices and overlays">
 <div class="description"><small>24 / Choices and overlays</small>
 <h2><a href="#select">select</a></h2><p>Show a compact selection field and its expanded options. Populate the model first and open the popup after mounting.</p>
-<img src="../assets/widgets/select.png" alt="select committed terminal frame">
+<img src="../assets/widgets/select.png" alt="select committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>Choose a mount v</code></pre>
+<a href="../demos/yaml/select.yaml" download>Download select.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Compare placeholder, cursor and committed value. Moving the cursor is a preview. Verify that dismissing the popup leaves an earlier choice intact.</p>
 <a href="widget-reference.md#select">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def select():
     v = w.Select(C(&quot;path&quot;))
     v.model.replace_all(
@@ -546,6 +1167,28 @@ root = std::move(item);</code></pre></div></article>
     )
     v.set_placeholder(&quot;Trail&quot;)
     return v, v.open_popup</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: select, id: org.avui.sample-select, profile: trusted}
+
+models:
+  demo.items:
+    type: keyed-list
+    key: label
+    values: [{label: Orla}, {label: Redenção}, {label: Bom Fim}]
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: select
+        tags: [sample]
+        id: mount-point
+        items: model:demo.items
+        placeholder: Choose a mount
+        filter: &quot;&quot;
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Select&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.model().replace_all({{{&quot;id&quot;, &quot;lake&quot;}, {&quot;label&quot;, &quot;Lake&quot;}},
@@ -556,17 +1199,46 @@ root = std::move(item);</code></pre></div></article>
 <article id="menu" data-section="Choices and overlays">
 <div class="description"><small>25 / Choices and overlays</small>
 <h2><a href="#menu">menu</a></h2><p>Group actions in a popup. An attached command registry, focus scope and router let the menu participate in normal event delivery.</p>
-<img src="../assets/widgets/menu.png" alt="menu committed terminal frame">
+<img src="../assets/widgets/menu.png" alt="menu committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>Menu v</code></pre>
+<a href="../demos/yaml/menu.yaml" download>Download menu.yaml</a></div>
 <p class="hint"><strong>Try it</strong> This menu demonstrates presentation. Wire commands before expecting file operations. Test dismissal and focus return to the opening control.</p>
 <a href="widget-reference.md#menu">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def menu():
     v = w.Menu(C(&quot;file&quot;))
     v.model.replace_all(
         [{&quot;id&quot;: &quot;save&quot;, &quot;label&quot;: &quot;Save mix&quot;}, {&quot;id&quot;: &quot;new&quot;, &quot;label&quot;: &quot;New mix&quot;}]
     )
     return v, v.open_popup</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: menu, id: org.avui.sample-menu, profile: trusted}
+
+models:
+  demo.items:
+    type: keyed-list
+    key: label
+    values: [{label: tools}, {label: divider}, {label: Help}]
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: menu
+        tags: [sample]
+        id: actions
+        # Seed the keyed list with label keys tools and divider before mount.
+        items: model:demo.items
+        separators: [divider]
+        submenus:
+          - parent: tools
+            items:
+              - {label: Quit, command: app.quit}
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Menu&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.model().replace_all({{{&quot;id&quot;, &quot;save&quot;}, {&quot;label&quot;, &quot;Save mix&quot;}},
@@ -576,11 +1248,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="command-palette" data-section="Choices and overlays">
 <div class="description"><small>26 / Choices and overlays</small>
 <h2><a href="#command-palette">command-palette</a></h2><p>Put searchable actions in a transient surface. The small model makes it easy to see which rows remain when the query changes.</p>
-<img src="../assets/widgets/command-palette.png" alt="command-palette committed terminal frame">
+<img src="../assets/widgets/command-palette.png" alt="command-palette committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>&gt; Command palette</code></pre>
+<a href="../demos/yaml/command-palette.yaml" download>Download command-palette.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Filter for a substring with no matches and then clear it. Validate any arguments and permission checks at command execution as well as in the picker.</p>
 <a href="widget-reference.md#command-palette">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def command_palette():
     v = w.CommandPalette(C(&quot;palette&quot;))
     v.model.replace_all(
@@ -590,6 +1265,27 @@ root = std::move(item);</code></pre></div></article>
         ]
     )
     return v, v.open_popup</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: command-palette, id: org.avui.sample-command-palette, profile: trusted}
+
+models:
+  demo.items:
+    type: keyed-list
+    key: label
+    values: [{label: Orla}, {label: Redenção}, {label: Bom Fim}]
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: command-palette
+        tags: [sample]
+        id: palette
+        items: model:demo.items
+        filter: &quot;&quot;
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;CommandPalette&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.model().replace_all({{{&quot;id&quot;, &quot;shuffle&quot;}, {&quot;label&quot;, &quot;Shuffle tracks&quot;}},
@@ -599,11 +1295,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="dialog" data-section="Choices and overlays">
 <div class="description"><small>27 / Choices and overlays</small>
 <h2><a href="#dialog">dialog</a></h2><p>Ask a focused question with explicit default and cancel actions. The action array is JSON-shaped in both implementations.</p>
-<img src="../assets/widgets/dialog.png" alt="dialog committed terminal frame">
+<img src="../assets/widgets/dialog.png" alt="dialog committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>The dialog starts closed. The Python plate opens it after mounting.</p><pre><code>(empty first frame)</code></pre>
+<a href="../demos/yaml/dialog.yaml" download>Download dialog.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Swap the action order while retaining the roles. Test Enter and Escape, then ensure the opener receives focus again. Reserve default activation for a safe choice.</p>
 <a href="widget-reference.md#dialog">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def dialog():
     v = w.Dialog(C(&quot;confirm&quot;))
     v.set_title(&quot;Vinyl club&quot;)
@@ -612,6 +1311,25 @@ root = std::move(item);</code></pre></div></article>
         [{&quot;label&quot;: &quot;Keep&quot;, &quot;role&quot;: &quot;default&quot;}, {&quot;label&quot;: &quot;Cancel&quot;, &quot;role&quot;: &quot;cancel&quot;}]
     )
     return v, v.open</code></pre>
+<pre class="yaml" hidden><code># The dialog starts closed. The Python plate opens it after mounting.
+schema: avui.app/v1
+application: {name: dialog, id: org.avui.sample-dialog, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: dialog
+        tags: [sample]
+        id: confirm-quit
+        title: Quit?
+        body: Unsaved panels will close.
+        actions:
+          - {label: Cancel, command: &quot;&quot;, role: cancel}
+          - {label: Quit, command: command:app.quit, role: default, variant: danger}
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;Dialog&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_title(&quot;Vinyl club&quot;);
@@ -623,16 +1341,36 @@ root = std::move(item);</code></pre></div></article>
 <article id="notification-center" data-section="Choices and overlays">
 <div class="description"><small>28 / Choices and overlays</small>
 <h2><a href="#notification-center">notification-center</a></h2><p>Post a transient status message after the notification center joins the tree. Its title supplies context and its body reports the result.</p>
-<img src="../assets/widgets/notification-center.png" alt="notification-center committed terminal frame">
+<img src="../assets/widgets/notification-center.png" alt="notification-center committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>An empty notification queue has no visible message.</p><pre><code>(empty first frame)</code></pre>
+<a href="../demos/yaml/notification-center.yaml" download>Download notification-center.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Post several messages, advance the scheduler and inspect visible and historical counts. A choice that must be answered belongs in a dialog.</p>
 <a href="widget-reference.md#notification-center">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def notification_center():
     v = w.NotificationCenter(C(&quot;notices&quot;))
     return v, lambda: v.post(
         w.NotificationRequest(&quot;Saved 12 tracks&quot;, title=&quot;Mix ready&quot;)
     )</code></pre>
+<pre class="yaml" hidden><code># An empty notification queue has no visible message.
+schema: avui.app/v1
+application: {name: notification-center, id: org.avui.sample-notification-center, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: notification-center
+        tags: [sample]
+        id: toasts
+        max_visible: 3
+        duration: 5
+        position: top-right
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;NotificationCenter&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 after = [&amp;v] {
@@ -645,11 +1383,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="canvas" data-section="Drawing">
 <div class="description"><small>29 / Drawing</small>
 <h2><a href="#canvas">canvas</a></h2><p>Draw a miniature spectrum with a custom paint callback inside the built-in canvas. Each bar uses local coordinates and a second color for the peak.</p>
-<img src="../assets/widgets/canvas.png" alt="canvas committed terminal frame">
+<img src="../assets/widgets/canvas.png" alt="canvas committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>The standalone host has no sparkline renderer. Expect (unavailable).</p><pre><code>(unavailable)</code></pre>
+<a href="../demos/yaml/canvas.yaml" download>Download canvas.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Shorten the available rectangle and check clipping. Keep I/O and state mutation out of paint. Compute new samples elsewhere and invalidate the view on the writer.</p>
 <a href="widget-reference.md#canvas">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def canvas():
     v = w.CanvasWidget(C(&quot;equalizer&quot;))
 
@@ -661,6 +1402,21 @@ root = std::move(item);</code></pre></div></article>
 
     v.set_paint_callback(paint)
     return v</code></pre>
+<pre class="yaml" hidden><code># The standalone host has no sparkline renderer. Expect (unavailable).
+schema: avui.app/v1
+application: {name: canvas, id: org.avui.sample-canvas, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: canvas
+        tags: [sample]
+        id: spark
+        renderer: sparkline
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;CanvasWidget&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_paint_callback([](Painter &amp;p, const CanvasRenderContext &amp;) {
@@ -678,11 +1434,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="agent-graph" data-section="Agent sessions">
 <div class="description"><small>30 / Agent sessions</small>
 <h2><a href="#agent-graph">agent-graph</a></h2><p>Connect two tasks by ID. The second node depends on the first. The graph also projects state and details for the current selection.</p>
-<img src="../assets/widgets/agent-graph.png" alt="agent-graph committed terminal frame">
+<img src="../assets/widgets/agent-graph.png" alt="agent-graph committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>(empty)</code></pre>
+<a href="../demos/yaml/agent-graph.yaml" download>Download agent-graph.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Change the second task to a waiting state. Preserve the dependency ID when changing the label. Introduce a missing dependency in an isolated test and check the diagnostic.</p>
 <a href="widget-reference.md#agent-graph">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def agent_graph():
     v = w.AgentGraph(C(&quot;itinerary&quot;))
     v.model.add_node(
@@ -694,6 +1453,19 @@ root = std::move(item);</code></pre></div></article>
         )
     )
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: agent-graph, id: org.avui.sample-agent-graph, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: agent-graph
+        tags: [sample]
+        id: tasks
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentGraph&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 AgentGraphNode plan{&quot;plan&quot;, &quot;Plan a picnic&quot;}, pack{&quot;pack&quot;, &quot;Pack lunch&quot;};
@@ -707,15 +1479,34 @@ root = std::move(item);</code></pre></div></article>
 <article id="agent-composer" data-section="Agent sessions">
 <div class="description"><small>31 / Agent sessions</small>
 <h2><a href="#agent-composer">agent-composer</a></h2><p>Edit a multiline request before handing it to a session. This example leaves the draft unsent.</p>
-<img src="../assets/widgets/agent-composer.png" alt="agent-composer committed terminal frame">
+<img src="../assets/widgets/agent-composer.png" alt="agent-composer committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>Start with an empty composer. The Python plate includes a draft.</p><pre><code>(empty first frame)</code></pre>
+<a href="../demos/yaml/agent-composer.yaml" download>Download agent-composer.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Check newline insertion separately from submit. Preserve the draft when admission fails. Do not clear it solely because a key reached the editor.</p>
 <a href="widget-reference.md#agent-composer">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def agent_composer():
     v = w.AgentComposer(C(&quot;draft&quot;))
     v.set_text(&quot;Plan a day trip by ferry.\nStart at the public market.&quot;)
     return v</code></pre>
+<pre class="yaml" hidden><code># Start with an empty composer. The Python plate includes a draft.
+schema: avui.app/v1
+application: {name: agent-composer, id: org.avui.sample-agent-composer, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: agent-composer
+        tags: [sample]
+        id: prompt
+        history_capacity: 500
+        persist_history: true
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentComposer&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.set_text(&quot;Plan a day trip by ferry.\nStart at the public market.&quot;);
@@ -723,16 +1514,35 @@ root = std::move(item);</code></pre></div></article>
 <article id="agent-transcript" data-section="Agent sessions">
 <div class="description"><small>32 / Agent sessions</small>
 <h2><a href="#agent-transcript">agent-transcript</a></h2><p>Append speaker-tagged blocks to a bounded conversation model. Explicit fixture timestamps explain the 1970 date in this capture.</p>
-<img src="../assets/widgets/agent-transcript.png" alt="agent-transcript committed terminal frame">
+<img src="../assets/widgets/agent-transcript.png" alt="agent-transcript committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>No agent is attached. The empty transcript has no messages.</p><pre><code>(empty first frame)</code></pre>
+<a href="../demos/yaml/agent-transcript.yaml" download>Download agent-transcript.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Append another assistant block and compare it with streaming a chunk into the existing block. Keep message identity stable while rendering partial output.</p>
 <a href="widget-reference.md#agent-transcript">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def agent_transcript():
     v = w.AgentTranscript(C(&quot;messages&quot;))
     v.model.append_block(w.TranscriptRole.USER, &quot;Where do we meet?&quot;, 0)
     v.model.append_block(w.TranscriptRole.ASSISTANT, &quot;By the pier, at sunrise.&quot;, 300)
     return v</code></pre>
+<pre class="yaml" hidden><code># No agent is attached. The empty transcript has no messages.
+schema: avui.app/v1
+application: {name: agent-transcript, id: org.avui.sample-agent-transcript, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: agent-transcript
+        tags: [sample]
+        id: session-log
+        follow: true
+        timestamp_mode: relative
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentTranscript&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.model().append_block(TranscriptRole::User, &quot;Where do we meet?&quot;, 0);
@@ -742,11 +1552,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="agent-diff-view" data-section="Agent sessions">
 <div class="description"><small>33 / Agent sessions</small>
 <h2><a href="#agent-diff-view">agent-diff-view</a></h2><p>Load a one-hunk unified patch. The old and new line numbers belong to different files. A trace ID ties the preview to its operation.</p>
-<img src="../assets/widgets/agent-diff-view.png" alt="agent-diff-view committed terminal frame">
+<img src="../assets/widgets/agent-diff-view.png" alt="agent-diff-view committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>(empty)</code></pre>
+<a href="../demos/yaml/agent-diff-view.yaml" download>Download agent-diff-view.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Change a hunk count and inspect the parse result. This is a review surface. Loading the patch leaves the filesystem untouched. Check the native file-heading encoding on this revision.</p>
 <a href="widget-reference.md#agent-diff-view">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def agent_diff_view():
     v = w.AgentDiffView(C(&quot;review&quot;))
     v.model.load_unified(
@@ -755,6 +1568,20 @@ root = std::move(item);</code></pre></div></article>
         &quot;mix-1&quot;,
     )
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: agent-diff-view, id: org.avui.sample-agent-diff-view, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: agent-diff-view
+        tags: [sample]
+        id: patch
+        mode: side-by-side
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentDiffView&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.model().load_unified(
@@ -764,17 +1591,33 @@ root = std::move(item);</code></pre></div></article>
 <article id="agent-tool-inspector" data-section="Agent sessions">
 <div class="description"><small>34 / Agent sessions</small>
 <h2><a href="#agent-tool-inspector">agent-tool-inspector</a></h2><p>Open a call, append its output and close it using monotonic timestamps. The duration column shows 155 minus 100 milliseconds.</p>
-<img src="../assets/widgets/agent-tool-inspector.png" alt="agent-tool-inspector committed terminal frame">
+<img src="../assets/widgets/agent-tool-inspector.png" alt="agent-tool-inspector committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><pre><code>(empty)</code></pre>
+<a href="../demos/yaml/agent-tool-inspector.yaml" download>Download agent-tool-inspector.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Compare the running row with the terminal state. The engines allocate narrow columns differently. Use the detail view for long arguments and sanitize them before display.</p>
 <a href="widget-reference.md#agent-tool-inspector">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def agent_tool_inspector():
     v = w.AgentToolInspector(C(&quot;calls&quot;))
     v.model.begin_call(&quot;c1&quot;, &quot;playlist&quot;, &quot;music.list&quot;, {}, &quot;trace-1&quot;, 100)
     v.model.append_stdout(&quot;c1&quot;, &quot;12 tracks&quot;)
     v.model.finish_call(&quot;c1&quot;, w.ToolCallStatus.SUCCEEDED, 155)
     return v</code></pre>
+<pre class="yaml" hidden><code>schema: avui.app/v1
+application: {name: agent-tool-inspector, id: org.avui.sample-agent-tool-inspector, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: agent-tool-inspector
+        tags: [sample]
+        id: tools
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentToolInspector&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;
 v.model().begin_call(&quot;c1&quot;, &quot;playlist&quot;, &quot;music.list&quot;,
@@ -785,11 +1628,14 @@ root = std::move(item);</code></pre></div></article>
 <article id="agent-approval" data-section="Agent sessions">
 <div class="description"><small>35 / Agent sessions</small>
 <h2><a href="#agent-approval">agent-approval</a></h2><p>Present a high-risk request through an attached approval registry. The example supplies an origin, operation, target, arguments, trace and timeout. It never performs a write.</p>
-<img src="../assets/widgets/agent-approval.png" alt="agent-approval committed terminal frame">
+<img src="../assets/widgets/agent-approval.png" alt="agent-approval committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>The first frame is empty until an approval request arrives.</p><pre><code>(empty first frame)</code></pre>
+<a href="../demos/yaml/agent-approval.yaml" download>Download agent-approval.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Let the request expire before submitting an answer. Recheck request identity and scope before execution. Never treat a highlighted Allow button as a grant.</p>
 <a href="widget-reference.md#agent-approval">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>def agent_approval():
     v = w.AgentApproval(C(&quot;approval&quot;))
 
@@ -817,6 +1663,20 @@ root = std::move(item);</code></pre></div></article>
         )
 
     return v, request</code></pre>
+<pre class="yaml" hidden><code># The first frame is empty until an approval request arrives.
+schema: avui.app/v1
+application: {name: agent-approval, id: org.avui.sample-agent-approval, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: agent-approval
+        tags: [sample]
+        id: consent
+</code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentApproval&gt;(config(&quot;sample&quot;));
 after = [&amp;approvals] {
   using namespace avui::control;
@@ -852,6 +1712,9 @@ function filter(){
 search.oninput=group.onchange=filter
 for(const b of document.querySelectorAll('button')) b.onclick=()=>{
  const block=b.closest('.code')
+ const article=block.closest('article'),yaml=b.dataset.lang==='yaml'
+ article.querySelector('img').hidden=yaml
+ article.querySelector('.yaml-preview').hidden=!yaml
  for(const other of block.querySelectorAll('button')) other.setAttribute('aria-pressed',String(other===b))
  for(const pre of block.querySelectorAll('pre'))pre.hidden=pre.className!==b.dataset.lang
 }

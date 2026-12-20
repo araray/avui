@@ -874,6 +874,24 @@ def build_widget_reference(app: Json, profiles: Json, facts: Mapping[str, Any]) 
         schema = facts["widget_schemas"][widget]
         lines.append(f"### `{widget}`")
         lines.append("")
+        lines.append(
+            f"[Standalone YAML](../demos/yaml/{widget}.yaml) · "
+            f"[Illustrated examples](components.md#{widget}) · "
+            "[Live YAML gallery](../guides/yaml-gallery.md)"
+        )
+        lines.append("")
+        if widget == "markdown-view":
+            lines.append(
+                "Use the Python runner for this file. The native runner accepts "
+                "the document but fails at construction while reading `highlight`."
+            )
+            lines.append("")
+        elif widget == "canvas":
+            lines.append(
+                "The renderer name refers to a host registration. The two stock "
+                "runners display `(unavailable)` for this sparkline."
+            )
+            lines.append("")
         lines.append(f"**Purpose.** {info['purpose']}")
         lines.append("")
         summary_rows = [

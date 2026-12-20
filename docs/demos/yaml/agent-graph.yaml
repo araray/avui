@@ -1,0 +1,12 @@
+schema: avui.app/v1
+application: {name: agent-graph, id: org.avui.sample-agent-graph, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: agent-graph
+        tags: [sample]
+        id: tasks

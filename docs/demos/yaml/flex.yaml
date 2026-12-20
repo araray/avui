@@ -1,0 +1,24 @@
+schema: avui.app/v1
+application: {name: flex, id: org.avui.sample-flex, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: flex
+        tags: [sample]
+        id: row
+        axis: horizontal
+        gap: 1
+        items:
+          - {grow: 1}
+          - {grow: 2}
+        children:
+          - type: label
+            id: left
+            text: One third
+          - type: label
+            id: right
+            text: Two thirds

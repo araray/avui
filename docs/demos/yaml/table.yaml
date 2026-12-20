@@ -1,0 +1,26 @@
+schema: avui.app/v1
+application: {name: table, id: org.avui.sample-table, profile: trusted}
+
+models:
+  demo.table:
+    type: table
+    key: mount
+    columns:
+      - {key: mount, name: Location, type: string, width: "fr(1)"}
+      - {key: used, name: Used, type: string, width: "cells(12)"}
+    values: [{mount: /, used: 42G}, {mount: /data, used: 18G}]
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: table
+        tags: [sample]
+        id: filesystem-table
+        model: model:demo.table
+        row_key: mount
+        selection: row
+        pin_columns: 0
+        extra_cells: ignore

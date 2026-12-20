@@ -1,0 +1,15 @@
+# An empty editor starts with no text. Type into the live control.
+schema: avui.app/v1
+application: {name: text-area, id: org.avui.sample-text-area, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: text-area
+        tags: [sample]
+        id: notes
+        wrap: word
+        selectable: true

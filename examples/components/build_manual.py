@@ -8,8 +8,11 @@ from pathlib import Path
 import re
 from textwrap import dedent
 
+from avui.config import load_fully_validated_app
+from avui.config.plain_render import render_plain_frame
 from avui.registry import core_widget_registrations
 from gallery import PAGES, render
+from yaml_screens import documents
 
 HERE = Path(__file__).resolve().parent
 DOC = HERE.parents[1] / "docs" / "reference"
@@ -25,12 +28,18 @@ CHAPTERS = {
 }
 
 
-def pages():
+def pages(check):
     notes = json.loads((HERE / "notes.json").read_text(encoding="utf8"))
     cpp = (HERE / "gallery.cpp").read_text(encoding="utf8")
     registered = {widget.name for widget in core_widget_registrations()}
     if set(PAGES) != registered or set(notes) != registered:
         raise ValueError("Gallery, notes and registered widget names differ")
+    screens = dict(documents(DOC / "widget-reference.md"))
+    if set(screens) != registered:
+        raise ValueError("YAML screen catalog differs from public widget types")
+    destination = DOC.parent / "demos" / "yaml"
+    if not check:
+        destination.mkdir(parents=True, exist_ok=True)
     for i, (name, fn) in enumerate(PAGES.items()):
         if i in CHAPTERS:
             chapter = CHAPTERS[i]
@@ -43,7 +52,29 @@ def pages():
         frame = DOC.parent / "assets" / "widgets" / (name + ".png")
         if not frame.is_file() or not render(name).plain_text().strip():
             raise ValueError(f"Missing frame for {name}")
+        fragment, screen, note = screens[name]
+        path = destination / f"{name}.yaml"
+        if check:
+            if path.read_text(encoding="utf8") != screen:
+                raise SystemExit(f"Out of date: {path}")
+        else:
+            path.write_text(screen, encoding="utf8")
+        app = load_fully_validated_app(path)
+        if not app.ok or app.plan is None or app.source.document is None:
+            raise ValueError(f"Invalid YAML screen: {path}")
+        preview = "\n".join(
+            line.rstrip()
+            for line in render_plain_frame(
+                app.plan, app.source.document, path
+            ).splitlines()
+        ).rstrip()
+        if not preview and not note:
+            raise ValueError(f"Empty first frame needs an explanation: {name}")
         yield dict(
+            fragment=fragment,
+            screen=screen,
+            note=note,
+            preview=preview,
             name=name,
             number=f"{i + 1:02}",
             chapter=chapter,
@@ -57,7 +88,7 @@ def pages():
 
 
 def build(check):
-    entries = list(pages())
+    entries = list(pages(check))
     home = (HERE / "introduction.md.in").read_text(encoding="utf8").strip()
     md = [home]
     for heading in CHAPTERS.values():
@@ -74,6 +105,9 @@ def build(check):
         py = f"{SOURCES}/gallery.py#L{e['pyline']}"
         cc = f"{SOURCES}/gallery.cpp#L{e['cppLine']}"
         pic = f"../assets/widgets/{n}.png"
+        yaml_path = f"../demos/yaml/{n}.yaml"
+        note = f"<p>{escape(e['note'])}</p>" if e["note"] else ""
+        preview = escape(e["preview"] or "(empty first frame)")
         md += [
             f"## {n}",
             e["purpose"],
@@ -81,17 +115,23 @@ def build(check):
             f"**{e['number']} / {e['chapter']}** · [Properties and profiles](widget-reference.md#{n}) · [Python]({py}) · [C++]({cc}) · [Index](#index)",
             f"```python\n{e['py']}\n```",
             f"```cpp\n{e['cpp']}\n```",
+            (f"[Standalone YAML screen]({yaml_path}) " + e["note"]).rstrip(),
+            f"```yaml\n{e['fragment']}\n```",
             "**Try it.** " + e["tryit"],
         ]
         sections.append(f"""<article id="{n}" data-section="{e["chapter"]}">
 <div class="description"><small>{e["number"]} / {e["chapter"]}</small>
 <h2><a href="#{n}">{n}</a></h2><p>{escape(e["purpose"])}</p>
-<img src="{pic}" alt="{n} committed terminal frame">
+<img src="{pic}" alt="{n} committed terminal frame from the Python gallery">
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong>{note}<pre><code>{preview}</code></pre>
+<a href="{yaml_path}" download>Download {n}.yaml</a></div>
 <p class="hint"><strong>Try it</strong> {escape(e["tryit"])}</p>
 <a href="widget-reference.md#{n}">Property reference ↗</a></div>
 <div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
-<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<button data-lang="cpp" aria-pressed="false">C++17</button>
+<button data-lang="yaml" aria-pressed="false">YAML</button></div>
 <pre class="py"><code>{escape(e["py"])}</code></pre>
+<pre class="yaml" hidden><code>{escape(e["screen"])}</code></pre>
 <pre class="cpp" hidden><code>{escape(e["cpp"])}</code></pre></div></article>""")
     template = (HERE / "template.html").read_text(encoding="utf8")
     options = "".join(f"<option>{v}</option>" for v in CHAPTERS.values())

@@ -31,7 +31,7 @@ stable type name. Common config keys on every widget:
 | `type` | const: the registered widget type name | required |
 | `id` | identifier, `^[A-Za-z][A-Za-z0-9._/-]{0,127}$`, unique per app | required |
 | `tags` / `classes` | non-unique grouping strings (unique within each list) | optional |
-| `style` / `constraints` / `theme` | style overrides, layout constraints, theme selection | optional |
+| `style` / `constraints` / `theme` | Schema fields. Both YAML runners reject nonempty instance styles and constraints and per-widget themes. Use top-level themes with tag rules and parent layout tracks. | schema only |
 | `children` / `slots` | child tree / named slot map (container types only) | per type |
 | `x-*` | extension keys (`^x-[A-Za-z0-9][A-Za-z0-9._-]*$`) preserved for tooling | optional |
 
@@ -117,6 +117,8 @@ location (AVUI-WID-002).
 
 ### `agent-approval`
 
+[Standalone YAML](../demos/yaml/agent-approval.yaml) · [Illustrated examples](components.md#agent-approval) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Keyboard-complete consent overlay for capability-gated actions.
 
 | Field | Value |
@@ -151,6 +153,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `agent-composer`
+
+[Standalone YAML](../demos/yaml/agent-composer.yaml) · [Illustrated examples](components.md#agent-composer) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Multi-line prompt composer with history, undo, completion, and external editor.
 
@@ -204,6 +208,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `agent-diff-view`
 
+[Standalone YAML](../demos/yaml/agent-diff-view.yaml) · [Illustrated examples](components.md#agent-diff-view) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Side-by-side or inline review surface for change sets with hunk navigation.
 
 | Field | Value |
@@ -243,6 +249,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `agent-graph`
 
+[Standalone YAML](../demos/yaml/agent-graph.yaml) · [Illustrated examples](components.md#agent-graph) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Task/agent dependency tree built on `tree-view` mechanics.
 
 | Field | Value |
@@ -280,6 +288,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `agent-tool-inspector`
 
+[Standalone YAML](../demos/yaml/agent-tool-inspector.yaml) · [Illustrated examples](components.md#agent-tool-inspector) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Tool-call table/tree with redacted arguments, status, and bounded previews.
 
 | Field | Value |
@@ -316,6 +326,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `agent-transcript`
+
+[Standalone YAML](../demos/yaml/agent-transcript.yaml) · [Illustrated examples](components.md#agent-transcript) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Streaming session transcript over a bounded stream model.
 
@@ -365,6 +377,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `button`
 
+[Standalone YAML](../demos/yaml/button.yaml) · [Illustrated examples](components.md#button) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Invokes a semantic command or registered action.
 
 | Field | Value |
@@ -409,6 +423,10 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `canvas`
 
+[Standalone YAML](../demos/yaml/canvas.yaml) · [Illustrated examples](components.md#canvas) · [Live YAML gallery](../guides/yaml-gallery.md)
+
+The renderer name refers to a host registration. The two stock runners display `(unavailable)` for this sparkline.
+
 **Purpose.** Bounded drawing surface for registered custom renderers.
 
 | Field | Value |
@@ -447,6 +465,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `checkbox`
+
+[Standalone YAML](../demos/yaml/checkbox.yaml) · [Illustrated examples](components.md#checkbox) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Boolean form control.
 
@@ -490,6 +510,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `command-palette`
 
+[Standalone YAML](../demos/yaml/command-palette.yaml) · [Illustrated examples](components.md#command-palette) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Overlay for searching commands, providers, and widgets by tag/ID/name.
 
 | Field | Value |
@@ -531,6 +553,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `dialog`
+
+[Standalone YAML](../demos/yaml/dialog.yaml) · [Illustrated examples](components.md#dialog) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Modal or modeless overlay with title, body, and ordered actions.
 
@@ -587,6 +611,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `dock`
 
+[Standalone YAML](../demos/yaml/dock.yaml) · [Illustrated examples](components.md#dock) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Edge-anchored container reserving top/bottom/left/right bands with a fill region.
 
 | Field | Value |
@@ -625,12 +651,14 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`, `
   edges: [top, fill, bottom]
   extents: ["cells(1)", fill, "cells(1)"]
   children:
-    - type: label
-      id: title
-      text: Header
+    - {type: label, id: title, text: Header}
+    - {type: label, id: middle, text: Workspace}
+    - {type: label, id: end, text: Footer}
 ```
 
 ### `flex`
+
+[Standalone YAML](../demos/yaml/flex.yaml) · [Illustrated examples](components.md#flex) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** One-dimensional container distributing space by grow/shrink weights.
 
@@ -694,6 +722,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`, `
 
 ### `frame`
 
+[Standalone YAML](../demos/yaml/frame.yaml) · [Illustrated examples](components.md#frame) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Single-child container with optional title/footer chrome and padding.
 
 | Field | Value |
@@ -740,6 +770,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`; t
 ```
 
 ### `grid`
+
+[Standalone YAML](../demos/yaml/grid.yaml) · [Illustrated examples](components.md#grid) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Two-dimensional container with explicit tracks and cell placements.
 
@@ -808,6 +840,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`, `
 
 ### `label`
 
+[Standalone YAML](../demos/yaml/label.yaml) · [Illustrated examples](components.md#label) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Non-editable static or bound text.
 
 | Field | Value |
@@ -854,6 +888,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `list-view`
+
+[Standalone YAML](../demos/yaml/list-view.yaml) · [Illustrated examples](components.md#list-view) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Keyed sequence presentation over a keyed-list or table model.
 
@@ -907,6 +943,10 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `markdown-view`
 
+[Standalone YAML](../demos/yaml/markdown-view.yaml) · [Illustrated examples](components.md#markdown-view) · [Live YAML gallery](../guides/yaml-gallery.md)
+
+Use the Python runner for this file. The native runner accepts the document but fails at construction while reading `highlight`.
+
 **Purpose.** Bounded block-projected read-only markdown over `text-view`.
 
 | Field | Value |
@@ -947,12 +987,14 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```yaml
 - type: markdown-view
   id: answer
-  source: model:agent.reply
+  source: model:demo.stream
   wrap: word
   toc: true
 ```
 
 ### `menu`
+
+[Standalone YAML](../demos/yaml/menu.yaml) · [Illustrated examples](components.md#menu) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Overlay menu over the keyed list model with separators and optional submenus.
 
@@ -998,15 +1040,18 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```yaml
 - type: menu
   id: actions
+  # Seed the keyed list with label keys tools and divider before mount.
   items: model:demo.items
   separators: [divider]
   submenus:
     - parent: tools
       items:
-        - {label: Run, command: command:run-tool}
+        - {label: Quit, command: app.quit}
 ```
 
 ### `notification-center`
+
+[Standalone YAML](../demos/yaml/notification-center.yaml) · [Illustrated examples](components.md#notification-center) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Bounded timed overlays for transient messages with severity styling.
 
@@ -1061,6 +1106,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `overlay`
 
+[Standalone YAML](../demos/yaml/overlay.yaml) · [Illustrated examples](components.md#overlay) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Explicitly placed overlay layer over the base content.
 
 | Field | Value |
@@ -1114,6 +1161,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`, `
 
 ### `progress-bar`
 
+[Standalone YAML](../demos/yaml/progress-bar.yaml) · [Illustrated examples](components.md#progress-bar) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Scalar progress presentation with clamping and indeterminate mode.
 
 | Field | Value |
@@ -1164,6 +1213,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `radio-group`
+
+[Standalone YAML](../demos/yaml/radio-group.yaml) · [Illustrated examples](components.md#radio-group) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Exclusive-choice control coordinated through a group-owned selection model.
 
@@ -1219,6 +1270,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `scroll-view`
 
+[Standalone YAML](../demos/yaml/scroll-view.yaml) · [Illustrated examples](components.md#scroll-view) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Scrolling viewport over a single child with axis control.
 
 | Field | Value |
@@ -1266,6 +1319,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`, `
 
 ### `select`
 
+[Standalone YAML](../demos/yaml/select.yaml) · [Illustrated examples](components.md#select) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Overlay choice surface with incremental narrowing over the keyed list model.
 
 | Field | Value |
@@ -1308,6 +1363,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `split`
+
+[Standalone YAML](../demos/yaml/split.yaml) · [Illustrated examples](components.md#split) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Two-or-more-pane container with proportional weights and minima.
 
@@ -1361,6 +1418,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`; t
 
 ### `stack`
 
+[Standalone YAML](../demos/yaml/stack.yaml) · [Illustrated examples](components.md#stack) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Sequential container stacking children along an axis with optional tracks.
 
 | Field | Value |
@@ -1410,6 +1469,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`, `
 ```
 
 ### `status-bar`
+
+[Standalone YAML](../demos/yaml/status-bar.yaml) · [Illustrated examples](components.md#status-bar) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Persistent contextual fields (mode, provider health, counts).
 
@@ -1462,6 +1523,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `table`
+
+[Standalone YAML](../demos/yaml/table.yaml) · [Illustrated examples](components.md#table) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** High-density tabular presentation over a table model with column metadata.
 
@@ -1520,6 +1583,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `tabs`
 
+[Standalone YAML](../demos/yaml/tabs.yaml) · [Illustrated examples](components.md#tabs) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** One-visible-child container with an index selector.
 
 | Field | Value |
@@ -1568,6 +1633,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`; t
 
 ### `text-area`
 
+[Standalone YAML](../demos/yaml/text-area.yaml) · [Illustrated examples](components.md#text-area) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Multiline editable text.
 
 | Field | Value |
@@ -1610,6 +1677,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `text-input`
+
+[Standalone YAML](../demos/yaml/text-input.yaml) · [Illustrated examples](components.md#text-input) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Single-line editable text with optional masking and validation.
 
@@ -1655,6 +1724,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `text-view`
+
+[Standalone YAML](../demos/yaml/text-view.yaml) · [Illustrated examples](components.md#text-view) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Read-only large-text/log presentation with follow mode.
 
@@ -1705,6 +1776,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 ### `toggle`
 
+[Standalone YAML](../demos/yaml/toggle.yaml) · [Illustrated examples](components.md#toggle) · [Live YAML gallery](../guides/yaml-gallery.md)
+
 **Purpose.** Two-state switch control.
 
 | Field | Value |
@@ -1746,6 +1819,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ```
 
 ### `tree-view`
+
+[Standalone YAML](../demos/yaml/tree-view.yaml) · [Illustrated examples](components.md#tree-view) · [Live YAML gallery](../guides/yaml-gallery.md)
 
 **Purpose.** Hierarchical presentation over a tree model with lazy expansion.
 

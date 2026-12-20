@@ -6,8 +6,9 @@
 
 ## How to read a plate
 
-Each entry shows a real committed frame, the Python builder and the corresponding
-C++ construction block. The source examples include the surrounding runtime.
+Each entry shows a real committed frame, the Python builder, the corresponding
+C++ construction block and a YAML definition. The source examples include
+the surrounding runtime.
 Start with the smallest component that already has the behavior you need.
 A popup needs a mounted tree and a focus scope. A table needs a model whose
 lifetime covers its rows. A label can stand alone.
@@ -29,6 +30,29 @@ until teardown. The table host owns `songs` separately. The demo requests
 no external services.
 
 ### Run any example
+
+**Start with YAML to use the CLI directly.** Select YAML in the
+[offline edition](components.html) to see the complete document, the first
+plain frame from the Python renderer and a download link. Each Markdown
+entry links to the same complete file and shows its widget subtree. The
+YAML samples have small local fixtures. Their initial data and open or
+closed state can differ from the programmatic examples.
+
+```sh
+avui validate docs/demos/yaml/frame.yaml
+avui explain-layout docs/demos/yaml/frame.yaml --widget '.sample'
+avui run docs/demos/yaml/frame.yaml --trust trusted --render-once
+```
+
+The samples use the trusted profile to cover the complete registry.
+Review a file before granting trust. Omit `--render-once` to interact.
+Press F10 to quit. For live data, color themes and tag-based controls,
+open the [YAML gallery](../guides/yaml-gallery.md). An empty first frame
+can be appropriate for a closed dialog or empty transcript. The canvas
+needs a registered renderer. Use Python for the Markdown view until the
+native loader handles the missing highlight field.
+
+### Compare Python and C++
 
 From the checkout with Python installed and a C++ prefix created using
 [the embedding guide](../guides/embedding-cpp.md), run the following commands.
@@ -59,6 +83,11 @@ and run `python examples/components/build_manual.py`. The builder checks the
 catalog against `core_widget_registrations()`, verifies a nonempty Python
 frame and checks for a PNG and native construction block. Compile and run
 the C++ program separately. The check does not compare image pixels.
+For YAML, edit the example in `scripts/reference_metadata.py` and any
+fixture in [yaml_screens.py](../../examples/components/yaml_screens.py).
+Regenerate the reference with `python scripts/generate_reference_docs.py`
+before rebuilding the manual. The builder writes each YAML file, validates
+it, then renders the first frame with providers inactive.
 
 ## Index
 
@@ -96,6 +125,17 @@ v.set_text("Bom dia, Porto Alegre!");
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/label.yaml)
+
+```yaml
+- type: label
+  tags: [sample]
+  id: title
+  text: "Storage explorer"
+  align: center
+  max_length: 60
+```
+
 **Try it.** Narrow the viewport until the greeting no longer fits. Compare wrapping with ellipsis. Keep the same ID when translating the caption.
 
 ## button
@@ -118,6 +158,16 @@ auto item = std::make_unique<Button>(config("sample"));
 auto &v = *item;
 v.set_text("Play next track");
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/button.yaml)
+
+```yaml
+- type: button
+  tags: [sample]
+  id: close
+  text: Quit
+  command: command:app.quit
 ```
 
 **Try it.** The sample only paints a button. In an application bind it to a registered command, then test focused Enter, pointer activation and a second press while busy.
@@ -146,6 +196,15 @@ v.set_checked(true);
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/checkbox.yaml)
+
+```yaml
+- type: checkbox
+  tags: [sample]
+  id: verbose
+  label: Verbose output
+```
+
 **Try it.** Clear the initial check and compare the two frames. Use separate IDs for independent choices so one change cannot overwrite another.
 
 ## toggle
@@ -170,6 +229,16 @@ auto &v = *item;
 v.set_label("Radio Sul");
 v.set_checked(true);
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/toggle.yaml)
+
+```yaml
+- type: toggle
+  tags: [sample]
+  id: follow
+  label: Follow output
+  checked: false
 ```
 
 **Try it.** Switch the value to false. If applying that change can fail, restore the last confirmed state and show the reason near the control.
@@ -200,6 +269,18 @@ v.set_value("juice");
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/radio-group.yaml)
+
+```yaml
+- type: radio-group
+  tags: [sample]
+  id: window
+  options:
+    - {value: "5m", label: Five minutes}
+    - {value: "1h", label: One hour}
+  value: "5m"
+```
+
 **Try it.** Reorder the options after selecting juice. A saved value should follow the drink across translation and reordering.
 
 ## text-input
@@ -224,6 +305,17 @@ auto &v = *item;
 v.set_placeholder("Station name");
 v.set_value("Rádio Guaíba");
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/text-input.yaml)
+
+```yaml
+- type: text-input
+  tags: [sample]
+  id: query
+  placeholder: filter items
+  max_length: 120
+  mode: uncontrolled
 ```
 
 **Try it.** Clear the value to see the hint. Test deletion around an accented grapheme. Give the field a persistent visible label when the hint disappears.
@@ -255,6 +347,16 @@ v.set_text("Things for the trail\nWater, map, bergamotas\nMeet at the pier "
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/text-area.yaml) An empty editor starts with no text. Type into the live control.
+
+```yaml
+- type: text-area
+  tags: [sample]
+  id: notes
+  wrap: word
+  selectable: true
+```
+
 **Try it.** Try a long third line and narrow the viewport. Compare a wrapped continuation with a stored newline before using screen rows as document positions.
 
 ## text-view
@@ -278,6 +380,17 @@ auto &v = *item;
 v.set_text("08:15   Opened the studio\n08:18   Tuned to Radio Sul\n08:20   "
            "On air!");
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/text-view.yaml)
+
+```yaml
+- type: text-view
+  tags: [sample]
+  id: log-view
+  model: model:demo.stream
+  wrap: none
+  follow: true
 ```
 
 **Try it.** Append another line after scrolling back. Decide whether the view should follow the tail or preserve the reader’s earlier position.
@@ -307,6 +420,17 @@ v.set_markdown("# Weekend in the south\n\n* Bring **fruit**\n* Take the "
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/markdown-view.yaml) Use the Python CLI. The native runner currently fails while reading highlight.
+
+```yaml
+- type: markdown-view
+  tags: [sample]
+  id: answer
+  source: model:demo.stream
+  wrap: word
+  toc: true
+```
+
 **Try it.** Inspect the actual projected lines. Test a narrow width and an oversized block before relying on desktop Markdown conventions. The native class name is lowercase markdown_view.
 
 ## progress-bar
@@ -333,6 +457,18 @@ v.set_range(0, 12);
 v.set_value(9);
 v.set_label("Mixing 9 of 12");
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/progress-bar.yaml)
+
+```yaml
+- type: progress-bar
+  tags: [sample]
+  id: cpu
+  model: model:demo.cpu
+  min: 0
+  max: 100
+  formatter: percent
 ```
 
 **Try it.** Set the value to zero and then to twelve. Distinguish an unknown total from zero progress. Use indeterminate mode while an operation discovers its size.
@@ -370,6 +506,17 @@ v.set_fields({{{"id", "track"},
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/status-bar.yaml)
+
+```yaml
+- type: status-bar
+  tags: [sample]
+  id: status
+  fields:
+    - {id: mode, text: NORMAL, align: left, width: auto}
+    - {id: health, state: loading, align: right, width: flex, detail: connecting}
+```
+
 **Try it.** Replace the title with a long track name. Check which field loses space and whether the elapsed time is still readable.
 
 ## frame
@@ -400,6 +547,19 @@ v.add_child(caption("artist", "Samba lunar"));
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/frame.yaml)
+
+```yaml
+- type: frame
+  tags: [sample]
+  id: panel
+  title: Sensors
+  children:
+    - type: label
+      id: body
+      text: (empty)
+```
+
 **Try it.** Change the padding from one to zero. Count how many rows return to the child. Avoid adding a second frame just to create a gap.
 
 ## stack
@@ -426,6 +586,23 @@ v.set_gap(1);
 v.add_child(caption("first", "01  Dawn at the pier"));
 v.add_child(caption("second", "02  Sunset in the hills"));
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/stack.yaml)
+
+```yaml
+- type: stack
+  tags: [sample]
+  id: column
+  axis: vertical
+  gap: 0
+  children:
+    - type: label
+      id: first
+      text: First
+    - type: label
+      id: second
+      text: Second
 ```
 
 **Try it.** Add a third child, then specify tracks if one needs a fixed extent. Gaps consume space before any flexible track can take the remainder.
@@ -457,6 +634,26 @@ v.add_child(caption("artist", "Artist"));
 v.add_child(caption("time", "Time"));
 v.set_items({{2}, {1}, {}});
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/flex.yaml)
+
+```yaml
+- type: flex
+  tags: [sample]
+  id: row
+  axis: horizontal
+  gap: 1
+  items:
+    - {grow: 1}
+    - {grow: 2}
+  children:
+    - type: label
+      id: left
+      text: One third
+    - type: label
+      id: right
+      text: Two thirds
 ```
 
 **Try it.** Make the artist name longer. Growth weights distribute spare space after measurement, so the final widths need not have a two-to-one ratio.
@@ -495,6 +692,30 @@ v.set_placements({{0, 0}, {0, 1}, {1, 0}, {1, 1}});
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/grid.yaml)
+
+```yaml
+- type: grid
+  tags: [sample]
+  id: sheet
+  rows: ["cells(3)", "cells(3)"]
+  columns: ["cells(20)", "fr(1)"]
+  placements:
+    - {row: 0, column: 0}
+    - {row: 0, column: 1}
+    - {row: 1, column: 0, column_span: 2}
+  children:
+    - type: label
+      id: a
+      text: A
+    - type: label
+      id: b
+      text: B
+    - type: label
+      id: c
+      text: C
+```
+
 **Try it.** Increase the first track and watch the second move. Keep data order separate from visual placement if the reading order matters.
 
 ## dock
@@ -530,6 +751,20 @@ v.add_child(caption("body", "  Cais  >  Centro  >  Cristal"));
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/dock.yaml)
+
+```yaml
+- type: dock
+  tags: [sample]
+  id: chrome
+  edges: [top, fill, bottom]
+  extents: ["cells(1)", fill, "cells(1)"]
+  children:
+    - {type: label, id: title, text: Header}
+    - {type: label, id: middle, text: Workspace}
+    - {type: label, id: end, text: Footer}
+```
+
 **Try it.** Reduce the height to three rows. Keep the fill child last so earlier reservations remain visible.
 
 ## split
@@ -556,6 +791,24 @@ v.set_weights({1, 2});
 v.add_child(caption("item", "01  Pampa"));
 v.add_child(caption("preview", "A walk in the morning sun"));
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/split.yaml)
+
+```yaml
+- type: split
+  tags: [sample]
+  id: workspace
+  axis: horizontal
+  weights: [1, 2]
+  minima: [24, 48]
+  children:
+    - type: label
+      id: side
+      text: Side
+    - type: label
+      id: main
+      text: Main
 ```
 
 **Try it.** Adjust weights and minima together. Dragging a divider or restoring its position on a smaller terminal can expose an impossible minimum.
@@ -591,6 +844,20 @@ v.set_placements({{{0, 0}, {46, 1}}, {{22, 0}, {12, 1}}});
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/overlay.yaml)
+
+```yaml
+- type: overlay
+  tags: [sample]
+  id: badges
+  placements:
+    - {x: 0, y: 0, width: 20, height: 1}
+  children:
+    - type: label
+      id: badge
+      text: live
+```
+
 **Try it.** Reverse child order and inspect what disappears. A visual overlay alone provides no focus trap. Use a dialog when the user must make a decision first.
 
 ## tabs
@@ -617,6 +884,22 @@ v.add_child(caption("first", "Sunrise at the pier"));
 v.add_child(caption("second", "Now playing   /   Samba lunar"));
 v.set_active_index(1);
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/tabs.yaml)
+
+```yaml
+- type: tabs
+  tags: [sample]
+  id: panes
+  active_index: 0
+  children:
+    - type: label
+      id: first
+      text: First tab
+    - type: label
+      id: second
+      text: Second tab
 ```
 
 **Try it.** Change the index to zero. If you need visible navigation chrome, compose it with the page region and wire the activation command explicitly.
@@ -658,6 +941,20 @@ v.add_child(std::move(list));
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/scroll-view.yaml)
+
+```yaml
+- type: scroll-view
+  tags: [sample]
+  id: scroller
+  scroll_y: true
+  offset_y: 0
+  children:
+    - type: label
+      id: tall
+      text: long content
+```
+
 **Try it.** Move the viewport until the last stop appears. Test a resize while scrolled. For a large keyed collection, prefer a virtualized list over thousands of child labels.
 
 ## list-view
@@ -688,6 +985,18 @@ v.model().replace_all(
      {{"id", "p"}, {"label", "Pitanga"}, {"text", "Pitanga"}},
      {{"id", "g"}, {"label", "Goiaba"}, {"text", "Goiaba"}}});
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/list-view.yaml)
+
+```yaml
+- type: list-view
+  tags: [sample]
+  id: mounts
+  model: model:demo.items
+  row_key: label
+  selection: single
+  filter_mode: substring
 ```
 
 **Try it.** Replace the records in reverse order while keeping the keys. A selected item should retain its identity. Avoid deriving keys from positions in real feeds.
@@ -731,6 +1040,19 @@ v.model().apply_merge({{{"name", "Samba lunar"}, {"bpm", 106}},
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/table.yaml)
+
+```yaml
+- type: table
+  tags: [sample]
+  id: filesystem-table
+  model: model:demo.table
+  row_key: mount
+  selection: row
+  pin_columns: 0
+  extra_cells: ignore
+```
+
 **Try it.** Try 99 and 106 to reveal accidental string sorting. In C++ the model is borrowed, so its owner stays alive until the tree has unmounted the table.
 
 ## tree-view
@@ -767,6 +1089,18 @@ v.expand("albums");
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/tree-view.yaml)
+
+```yaml
+- type: tree-view
+  tags: [sample]
+  id: repository-tree
+  nodes: model:demo.tree
+  node_key: id
+  lazy: false
+  connectors: auto
+```
+
 **Try it.** Collapse the parent and count the visible rows. A missing parent or duplicate key is a model error. Handle that error before requesting expansion.
 
 ## select
@@ -797,6 +1131,17 @@ after = [&v] { v.open_popup(); };
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/select.yaml)
+
+```yaml
+- type: select
+  tags: [sample]
+  id: mount-point
+  items: model:demo.items
+  placeholder: Choose a mount
+  filter: ""
+```
+
 **Try it.** Compare placeholder, cursor and committed value. Moving the cursor is a preview. Verify that dismissing the popup leaves an earlier choice intact.
 
 ## menu
@@ -823,6 +1168,21 @@ v.model().replace_all({{{"id", "save"}, {"label", "Save mix"}},
                        {{"id", "new"}, {"label", "New mix"}}});
 after = [&v] { v.open_popup(); };
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/menu.yaml)
+
+```yaml
+- type: menu
+  tags: [sample]
+  id: actions
+  # Seed the keyed list with label keys tools and divider before mount.
+  items: model:demo.items
+  separators: [divider]
+  submenus:
+    - parent: tools
+      items:
+        - {label: Quit, command: app.quit}
 ```
 
 **Try it.** This menu demonstrates presentation. Wire commands before expecting file operations. Test dismissal and focus return to the opening control.
@@ -854,6 +1214,16 @@ v.model().replace_all({{{"id", "shuffle"}, {"label", "Shuffle tracks"}},
                        {{"id", "show"}, {"label", "Show queue"}}});
 after = [&v] { v.open_popup(); };
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/command-palette.yaml)
+
+```yaml
+- type: command-palette
+  tags: [sample]
+  id: palette
+  items: model:demo.items
+  filter: ""
 ```
 
 **Try it.** Filter for a substring with no matches and then clear it. Validate any arguments and permission checks at command execution as well as in the picker.
@@ -888,6 +1258,19 @@ after = [&v] { v.open(); };
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/dialog.yaml) The dialog starts closed. The Python plate opens it after mounting.
+
+```yaml
+- type: dialog
+  tags: [sample]
+  id: confirm-quit
+  title: Quit?
+  body: Unsaved panels will close.
+  actions:
+    - {label: Cancel, command: "", role: cancel}
+    - {label: Quit, command: command:app.quit, role: default, variant: danger}
+```
+
 **Try it.** Swap the action order while retaining the roles. Test Enter and Escape, then ensure the opener receives focus again. Reserve default activation for a safe choice.
 
 ## notification-center
@@ -916,6 +1299,17 @@ after = [&v] {
   v.post(r);
 };
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/notification-center.yaml) An empty notification queue has no visible message.
+
+```yaml
+- type: notification-center
+  tags: [sample]
+  id: toasts
+  max_visible: 3
+  duration: 5
+  position: top-right
 ```
 
 **Try it.** Post several messages, advance the scheduler and inspect visible and historical counts. A choice that must be answered belongs in a dialog.
@@ -959,6 +1353,15 @@ v.set_paint_callback([](Painter &p, const CanvasRenderContext &) {
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/canvas.yaml) The standalone host has no sparkline renderer. Expect (unavailable).
+
+```yaml
+- type: canvas
+  tags: [sample]
+  id: spark
+  renderer: sparkline
+```
+
 **Try it.** Shorten the available rectangle and check clipping. Keep I/O and state mutation out of paint. Compute new samples elsewhere and invalidate the view on the writer.
 
 ## agent-graph
@@ -996,6 +1399,14 @@ if (!v.model().add_node(plan, error) || !v.model().add_node(pack, error))
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/agent-graph.yaml)
+
+```yaml
+- type: agent-graph
+  tags: [sample]
+  id: tasks
+```
+
 **Try it.** Change the second task to a waiting state. Preserve the dependency ID when changing the label. Introduce a missing dependency in an isolated test and check the diagnostic.
 
 ## agent-composer
@@ -1018,6 +1429,16 @@ auto item = std::make_unique<AgentComposer>(config("sample"));
 auto &v = *item;
 v.set_text("Plan a day trip by ferry.\nStart at the public market.");
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/agent-composer.yaml) Start with an empty composer. The Python plate includes a draft.
+
+```yaml
+- type: agent-composer
+  tags: [sample]
+  id: prompt
+  history_capacity: 500
+  persist_history: true
 ```
 
 **Try it.** Check newline insertion separately from submit. Preserve the draft when admission fails. Do not clear it solely because a key reached the editor.
@@ -1045,6 +1466,16 @@ v.model().append_block(TranscriptRole::User, "Where do we meet?", 0);
 v.model().append_block(TranscriptRole::Assistant,
                        "By the pier, at sunrise.", 300);
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/agent-transcript.yaml) No agent is attached. The empty transcript has no messages.
+
+```yaml
+- type: agent-transcript
+  tags: [sample]
+  id: session-log
+  follow: true
+  timestamp_mode: relative
 ```
 
 **Try it.** Append another assistant block and compare it with streaming a chunk into the existing block. Keep message identity stable while rendering partial output.
@@ -1077,6 +1508,15 @@ v.model().load_unified(
 root = std::move(item);
 ```
 
+[Standalone YAML screen](../demos/yaml/agent-diff-view.yaml)
+
+```yaml
+- type: agent-diff-view
+  tags: [sample]
+  id: patch
+  mode: side-by-side
+```
+
 **Try it.** Change a hunk count and inspect the parse result. This is a review surface. Loading the patch leaves the filesystem untouched. Check the native file-heading encoding on this revision.
 
 ## agent-tool-inspector
@@ -1104,6 +1544,14 @@ v.model().begin_call("c1", "playlist", "music.list",
 v.model().append_stdout("c1", "12 tracks");
 v.model().finish_call("c1", ToolCallStatus::Succeeded, 155);
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/agent-tool-inspector.yaml)
+
+```yaml
+- type: agent-tool-inspector
+  tags: [sample]
+  id: tools
 ```
 
 **Try it.** Compare the running row with the terminal state. The engines allocate narrow columns differently. Use the detail view for long arguments and sanitize them before display.
@@ -1169,6 +1617,14 @@ after = [&approvals] {
   approvals.create(r);
 };
 root = std::move(item);
+```
+
+[Standalone YAML screen](../demos/yaml/agent-approval.yaml) The first frame is empty until an approval request arrives.
+
+```yaml
+- type: agent-approval
+  tags: [sample]
+  id: consent
 ```
 
 **Try it.** Let the request expire before submitting an answer. Recheck request identity and scope before execution. Never treat a highlighted Allow button as a grant.

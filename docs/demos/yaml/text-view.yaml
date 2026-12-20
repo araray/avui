@@ -1,0 +1,23 @@
+schema: avui.app/v1
+application: {name: text-view, id: org.avui.sample-text-view, profile: trusted}
+
+models:
+  demo.stream:
+    type: stream
+    key: id
+    values:
+      - {id: 1, text: "First stop: Orla"}
+      - {id: 2, text: "Next stop: Redenção"}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: text-view
+        tags: [sample]
+        id: log-view
+        model: model:demo.stream
+        wrap: none
+        follow: true

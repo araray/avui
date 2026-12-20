@@ -1,0 +1,18 @@
+# The dialog starts closed. The Python plate opens it after mounting.
+schema: avui.app/v1
+application: {name: dialog, id: org.avui.sample-dialog, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: dialog
+        tags: [sample]
+        id: confirm-quit
+        title: Quit?
+        body: Unsaved panels will close.
+        actions:
+          - {label: Cancel, command: "", role: cancel}
+          - {label: Quit, command: command:app.quit, role: default, variant: danger}

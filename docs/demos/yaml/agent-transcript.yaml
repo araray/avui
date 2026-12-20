@@ -1,0 +1,15 @@
+# No agent is attached. The empty transcript has no messages.
+schema: avui.app/v1
+application: {name: agent-transcript, id: org.avui.sample-agent-transcript, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: agent-transcript
+        tags: [sample]
+        id: session-log
+        follow: true
+        timestamp_mode: relative

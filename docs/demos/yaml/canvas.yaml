@@ -1,0 +1,14 @@
+# The standalone host has no sparkline renderer. Expect (unavailable).
+schema: avui.app/v1
+application: {name: canvas, id: org.avui.sample-canvas, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: canvas
+        tags: [sample]
+        id: spark
+        renderer: sparkline

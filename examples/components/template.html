@@ -17,9 +17,13 @@ article img{width:100%;display:block;margin:24px 0;border-radius:4px}.hint{borde
 .code,.description{min-width:0}.code{padding:10px 20px 14px;border-top:5px solid #2457a1;border-radius:5px}
 pre{white-space:pre;overflow:auto;padding:0 0 12px;margin:5px 0}code{font:14px/1.65 'JetBrains Mono',monospace}
 @media(max-width:850px){article{display:block;scroll-margin-top:150px}.code{margin-top:22px}output{font-size:13px}select{max-width:42%}}
+article img[hidden]{display:none}.yaml-preview{margin:22px 0}
+.yaml-preview pre{margin:12px 0;padding:16px;background:#101529;color:#ffe4b3;border-radius:4px}
 </style>
 <header><div><img src="../../branding/logo/avui-wordmark.svg" alt="AVUI">
-<h1>The component manual</h1><p>Browse 35 built-in widgets. Inspect the frame, compare Python with C++ and try one small change. Captures use the Python host. The native diff heading and inspector widths differ.</p>
+<h1>The component manual</h1><p>Explore 35 built-in widgets in Python, C++ and YAML. Choose YAML to download a complete screen and see its own first frame. The Python and C++ tabs share the Python gallery image. The native diff heading and inspector widths differ.</p>
+<p>Run a downloaded screen with <code>avui run NAME.yaml --trust trusted --render-once</code> after reviewing it. Omit <code>--render-once</code> to interact. Press F10 to quit.</p>
+<a href="../guides/yaml-gallery.md">Full YAML applications</a> ·
 <a href="components.md">Setup and host conventions</a> · <a href="../../examples/components/gallery.py">Python source</a> · <a href="../../examples/components/gallery.cpp">C++ source</a></div></header>
 <nav><div><input aria-label="Find a widget" placeholder="Find a widget or a method…" type="search"><select aria-label="Filter by section"><option value="">All sections</option><!--OPTIONS--></select><output aria-live="polite">35 / 35</output></div></nav>
 <main><!--ARTICLES--></main>
@@ -36,6 +40,9 @@ function filter(){
 search.oninput=group.onchange=filter
 for(const b of document.querySelectorAll('button')) b.onclick=()=>{
  const block=b.closest('.code')
+ const article=block.closest('article'),yaml=b.dataset.lang==='yaml'
+ article.querySelector('img').hidden=yaml
+ article.querySelector('.yaml-preview').hidden=!yaml
  for(const other of block.querySelectorAll('button')) other.setAttribute('aria-pressed',String(other===b))
  for(const pre of block.querySelectorAll('pre'))pre.hidden=pre.className!==b.dataset.lang
 }

@@ -1,0 +1,18 @@
+schema: avui.app/v1
+application: {name: scroll-view, id: org.avui.sample-scroll-view, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: scroll-view
+        tags: [sample]
+        id: scroller
+        scroll_y: true
+        offset_y: 0
+        children:
+          - type: label
+            id: tall
+            text: long content

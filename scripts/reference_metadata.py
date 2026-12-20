@@ -404,7 +404,13 @@ WIDGET_INFO: dict[str, dict[str, Any]] = {
         "accessibility": "presentation container",
         "failure": "zero-size bands collapse; insufficient space shrinks the fill region last",
         "owner": "[file 04, Table 5.6]; common contract [file 05, §6.1.1]",
-        "example": "- type: dock\n  id: chrome\n  edges: [top, fill, bottom]\n  extents: [\"cells(1)\", fill, \"cells(1)\"]\n  children:\n    - type: label\n      id: title\n      text: Header\n",
+        "example": (
+            "- type: dock\n  id: chrome\n  edges: [top, fill, bottom]\n"
+            '  extents: ["cells(1)", fill, "cells(1)"]\n  children:\n'
+            "    - {type: label, id: title, text: Header}\n"
+            "    - {type: label, id: middle, text: Workspace}\n"
+            "    - {type: label, id: end, text: Footer}\n"
+        ),
     },
     "flex": {
         "purpose": "One-dimensional container distributing space by grow/shrink weights.",
@@ -528,7 +534,7 @@ WIDGET_INFO: dict[str, dict[str, Any]] = {
         "accessibility": "`log` role per `text-view`; heading anchors exposed as text, links inert",
         "failure": "malformed or unterminated blocks render as `unknown` with a visible marker; renderer failures fall back and count instead of failing the frame",
         "owner": "[file 13, §13.3]",
-        "example": "- type: markdown-view\n  id: answer\n  source: model:agent.reply\n  wrap: word\n  toc: true\n",
+        "example": "- type: markdown-view\n  id: answer\n  source: model:demo.stream\n  wrap: word\n  toc: true\n",
     },
     "menu": {
         "purpose": "Overlay menu over the keyed list model with separators and optional submenus.",
@@ -546,12 +552,13 @@ WIDGET_INFO: dict[str, dict[str, Any]] = {
         "example": (
             "- type: menu\n"
             "  id: actions\n"
+            "  # Seed the keyed list with label keys tools and divider before mount.\n"
             "  items: model:demo.items\n"
             "  separators: [divider]\n"
             "  submenus:\n"
             "    - parent: tools\n"
             "      items:\n"
-            "        - {label: Run, command: command:run-tool}\n"
+            "        - {label: Quit, command: app.quit}\n"
         ),
     },
     "notification-center": {
@@ -1242,7 +1249,7 @@ COMMON_WIDGET_PROPERTIES: tuple[tuple[str, str, str], ...] = (
     ("`type`", "const: the registered widget type name", "required"),
     ("`id`", "identifier, `^[A-Za-z][A-Za-z0-9._/-]{0,127}$`, unique per app", "required"),
     ("`tags` / `classes`", "non-unique grouping strings (unique within each list)", "optional"),
-    ("`style` / `constraints` / `theme`", "style overrides, layout constraints, theme selection", "optional"),
+    ("`style` / `constraints` / `theme`", "Schema fields. Both YAML runners reject nonempty instance styles and constraints and per-widget themes. Use top-level themes with tag rules and parent layout tracks.", "schema only"),
     ("`children` / `slots`", "child tree / named slot map (container types only)", "per type"),
     ("`x-*`", "extension keys (`^x-[A-Za-z0-9][A-Za-z0-9._-]*$`) preserved for tooling", "optional"),
 )

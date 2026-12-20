@@ -1,0 +1,16 @@
+schema: avui.app/v1
+application: {name: radio-group, id: org.avui.sample-radio-group, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: radio-group
+        tags: [sample]
+        id: window
+        options:
+          - {value: "5m", label: Five minutes}
+          - {value: "1h", label: One hour}
+        value: "5m"

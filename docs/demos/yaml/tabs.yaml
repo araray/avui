@@ -1,0 +1,20 @@
+schema: avui.app/v1
+application: {name: tabs, id: org.avui.sample-tabs, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: tabs
+        tags: [sample]
+        id: panes
+        active_index: 0
+        children:
+          - type: label
+            id: first
+            text: First tab
+          - type: label
+            id: second
+            text: Second tab

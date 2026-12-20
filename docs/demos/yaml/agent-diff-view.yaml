@@ -1,0 +1,13 @@
+schema: avui.app/v1
+application: {name: agent-diff-view, id: org.avui.sample-agent-diff-view, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: agent-diff-view
+        tags: [sample]
+        id: patch
+        mode: side-by-side

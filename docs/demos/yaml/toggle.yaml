@@ -1,0 +1,14 @@
+schema: avui.app/v1
+application: {name: toggle, id: org.avui.sample-toggle, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: toggle
+        tags: [sample]
+        id: follow
+        label: Follow output
+        checked: false

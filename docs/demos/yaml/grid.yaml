@@ -1,0 +1,28 @@
+schema: avui.app/v1
+application: {name: grid, id: org.avui.sample-grid, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: grid
+        tags: [sample]
+        id: sheet
+        rows: ["cells(3)", "cells(3)"]
+        columns: ["cells(20)", "fr(1)"]
+        placements:
+          - {row: 0, column: 0}
+          - {row: 0, column: 1}
+          - {row: 1, column: 0, column_span: 2}
+        children:
+          - type: label
+            id: a
+            text: A
+          - type: label
+            id: b
+            text: B
+          - type: label
+            id: c
+            text: C

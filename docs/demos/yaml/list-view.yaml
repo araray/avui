@@ -1,0 +1,22 @@
+schema: avui.app/v1
+application: {name: list-view, id: org.avui.sample-list-view, profile: trusted}
+
+models:
+  demo.items:
+    type: keyed-list
+    key: label
+    values: [{label: Orla}, {label: Redenção}, {label: Bom Fim}]
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: list-view
+        tags: [sample]
+        id: mounts
+        model: model:demo.items
+        row_key: label
+        selection: single
+        filter_mode: substring

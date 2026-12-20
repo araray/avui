@@ -1,0 +1,19 @@
+schema: avui.app/v1
+application: {name: progress-bar, id: org.avui.sample-progress-bar, profile: trusted}
+
+models:
+  demo.cpu: {type: scalar, value_type: float, value: 68}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: progress-bar
+        tags: [sample]
+        id: cpu
+        model: model:demo.cpu
+        min: 0
+        max: 100
+        formatter: percent

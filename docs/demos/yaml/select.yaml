@@ -1,0 +1,21 @@
+schema: avui.app/v1
+application: {name: select, id: org.avui.sample-select, profile: trusted}
+
+models:
+  demo.items:
+    type: keyed-list
+    key: label
+    values: [{label: Orla}, {label: Redenção}, {label: Bom Fim}]
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: select
+        tags: [sample]
+        id: mount-point
+        items: model:demo.items
+        placeholder: Choose a mount
+        filter: ""

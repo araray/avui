@@ -6,8 +6,9 @@
 
 ## How to read a plate
 
-Each entry shows a real committed frame, the Python builder and the corresponding
-C++ construction block. The source examples include the surrounding runtime.
+Each entry shows a real committed frame, the Python builder, the corresponding
+C++ construction block and a YAML definition. The source examples include
+the surrounding runtime.
 Start with the smallest component that already has the behavior you need.
 A popup needs a mounted tree and a focus scope. A table needs a model whose
 lifetime covers its rows. A label can stand alone.
@@ -29,6 +30,29 @@ until teardown. The table host owns `songs` separately. The demo requests
 no external services.
 
 ### Run any example
+
+**Start with YAML to use the CLI directly.** Select YAML in the
+[offline edition](components.html) to see the complete document, the first
+plain frame from the Python renderer and a download link. Each Markdown
+entry links to the same complete file and shows its widget subtree. The
+YAML samples have small local fixtures. Their initial data and open or
+closed state can differ from the programmatic examples.
+
+```sh
+avui validate docs/demos/yaml/frame.yaml
+avui explain-layout docs/demos/yaml/frame.yaml --widget '.sample'
+avui run docs/demos/yaml/frame.yaml --trust trusted --render-once
+```
+
+The samples use the trusted profile to cover the complete registry.
+Review a file before granting trust. Omit `--render-once` to interact.
+Press F10 to quit. For live data, color themes and tag-based controls,
+open the [YAML gallery](../guides/yaml-gallery.md). An empty first frame
+can be appropriate for a closed dialog or empty transcript. The canvas
+needs a registered renderer. Use Python for the Markdown view until the
+native loader handles the missing highlight field.
+
+### Compare Python and C++
 
 From the checkout with Python installed and a C++ prefix created using
 [the embedding guide](../guides/embedding-cpp.md), run the following commands.
@@ -59,5 +83,10 @@ and run `python examples/components/build_manual.py`. The builder checks the
 catalog against `core_widget_registrations()`, verifies a nonempty Python
 frame and checks for a PNG and native construction block. Compile and run
 the C++ program separately. The check does not compare image pixels.
+For YAML, edit the example in `scripts/reference_metadata.py` and any
+fixture in [yaml_screens.py](../../examples/components/yaml_screens.py).
+Regenerate the reference with `python scripts/generate_reference_docs.py`
+before rebuilding the manual. The builder writes each YAML file, validates
+it, then renders the first frame with providers inactive.
 
 ## Index

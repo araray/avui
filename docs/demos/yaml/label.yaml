@@ -1,0 +1,15 @@
+schema: avui.app/v1
+application: {name: label, id: org.avui.sample-label, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: label
+        tags: [sample]
+        id: title
+        text: "Storage explorer"
+        align: center
+        max_length: 60

@@ -1,0 +1,22 @@
+schema: avui.app/v1
+application: {name: split, id: org.avui.sample-split, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: split
+        tags: [sample]
+        id: workspace
+        axis: horizontal
+        weights: [1, 2]
+        minima: [24, 48]
+        children:
+          - type: label
+            id: side
+            text: Side
+          - type: label
+            id: main
+            text: Main

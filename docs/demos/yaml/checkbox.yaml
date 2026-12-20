@@ -1,0 +1,13 @@
+schema: avui.app/v1
+application: {name: checkbox, id: org.avui.sample-checkbox, profile: trusted}
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: checkbox
+        tags: [sample]
+        id: verbose
+        label: Verbose output

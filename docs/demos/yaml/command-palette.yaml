@@ -1,0 +1,20 @@
+schema: avui.app/v1
+application: {name: command-palette, id: org.avui.sample-command-palette, profile: trusted}
+
+models:
+  demo.items:
+    type: keyed-list
+    key: label
+    values: [{label: Orla}, {label: Redenção}, {label: Bom Fim}]
+
+keymaps:
+  - {key: Ctrl+X, command: command:app.quit}
+
+views:
+  main:
+    children:
+      - type: command-palette
+        tags: [sample]
+        id: palette
+        items: model:demo.items
+        filter: ""
