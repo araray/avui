@@ -56,7 +56,7 @@
       "schema": "avui.display/v1"
     },
     "m4_agent_diff_view": {
-      "digest": "sha256:c90bc1730da7e65466ed4d979360fb53b1a7acb209503e7101729dcaf5011b35",
+      "digest": "sha256:b5ee20db9ffc1c75128d747c5a4ec5e69ec2106aefa6dbf871a848a63e92391f",
       "file": "m4_agent_diff_view.jsonl",
       "schema": "avui.display/v1"
     },
@@ -66,7 +66,7 @@
       "schema": "avui.display/v1"
     },
     "m4_agent_tool_inspector": {
-      "digest": "sha256:d671c25f88ba242116cd40511df40048c5e224bdf8358213da08ebdce4187c46",
+      "digest": "sha256:f8878ba11e9fc5a0f37e8c23c0ad06e6649a730bc37342c69404f2134a210496",
       "file": "m4_agent_tool_inspector.jsonl",
       "schema": "avui.display/v1"
     },
@@ -176,7 +176,7 @@
       "schema": "avui.display/v1"
     },
     "sty_theme_solarized-light": {
-      "digest": "sha256:8d30991928440db378270c9a424ac0e54693dcb1f59a07a8ceacf55ba2bd22ec",
+      "digest": "sha256:9fef12ad3c26ef4e7972653db2cda6c5ab0e0a488396613c4974e8b3d7b91765",
       "file": "sty_theme_solarized-light.jsonl",
       "schema": "avui.display/v1"
     }
