@@ -268,12 +268,21 @@ def degrade_style(style: Style, level: ColorLevel) -> Style:
         # Colors drop; attributes and the hyperlink attribute survive
         # (AVUI-STY-004: the ladder degrades colors, never structure).
         return Style(attrs=style.attrs, link=style.link)
-    return Style(
-        fg=degrade_color(style.fg, level) if style.fg is not None else None,
-        bg=degrade_color(style.bg, level) if style.bg is not None else None,
-        attrs=style.attrs,
-        link=style.link,
-    )
+    fg = degrade_color(style.fg, level) if style.fg is not None else None
+    bg = degrade_color(style.bg, level) if style.bg is not None else None
+    # Keep selection backgrounds when a palette collapses distinct colors.
+    # Intentional solid fills and terminal defaults must stay untouched.
+    if (
+        fg is not None
+        and fg == bg
+        and style.fg != style.bg
+        and spelling != "truecolor"
+        and fg.kind is not ColorKind.DEFAULT
+    ):
+        lightness = _rgb_to_lab(*xterm_256_rgb(fg.index))[0]
+        white = 7 if spelling == "8" else 15
+        fg = Color.named(0 if lightness >= 50 else white)
+    return Style(fg=fg, bg=bg, attrs=style.attrs, link=style.link)
 
 
 def degrade_attrs(attrs: Attr, *, double_underline_supported: bool) -> Attr:

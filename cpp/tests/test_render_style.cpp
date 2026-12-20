@@ -54,6 +54,21 @@ TEST(RenderStyle, MergeIsAssociativeAndTotal) {
     EXPECT_EQ(Style{}.merge(a), a);
 }
 
+TEST(RenderStyle, PaletteCollisionPreservesTextAndSolidFills) {
+    for (const bool light : {true, false}) {
+        Style s;
+        s.fg = light ? Color::rgb(240, 240, 240) : Color::rgb(2, 2, 2);
+        s.bg = light ? Color::rgb(250, 250, 250) : Color::rgb(1, 1, 1);
+        const Style reduced = avui::degrade_style(s, ColorLevel::Colors8);
+        EXPECT_EQ(reduced.fg, Color::named(light ? 0 : 7));
+        EXPECT_EQ(reduced.bg, avui::degrade_color(*s.bg, ColorLevel::Colors8));
+        EXPECT_EQ(avui::degrade_style(s, ColorLevel::TrueColor), s);
+        s.fg = s.bg;
+        const Style solid = avui::degrade_style(s, ColorLevel::Colors8);
+        EXPECT_EQ(solid.fg, solid.bg);
+    }
+}
+
 TEST(RenderStyle, DegradeTruecolorIsIdentity) {
     const Color c = Color::rgb(12, 34, 56);
     EXPECT_EQ(avui::degrade_color(c, ColorLevel::TrueColor), c);

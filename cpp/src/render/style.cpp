@@ -160,6 +160,17 @@ Style degrade_style(const Style& s, ColorLevel level) {
     if (out.bg.has_value()) {
         out.bg = degrade_color(*out.bg, level);
     }
+    // Distinct ink and paper can collapse onto one palette slot. Keep
+    // the background (including selection bands) and choose a contrasting
+    // foreground. Preserve intentional solid fills and terminal defaults.
+    if (out.fg && out.fg == out.bg && s.fg != s.bg &&
+        level != ColorLevel::TrueColor &&
+        out.fg->kind != Color::Kind::Default) {
+        std::uint8_t r, g, b;
+        xterm_256_rgb(out.fg->index, r, g, b);
+        const auto white = level == ColorLevel::Colors8 ? 7 : 15;
+        out.fg = Color::named(rgb_to_lab(r, g, b).l >= 50 ? 0 : white);
+    }
     return out;
 }
 

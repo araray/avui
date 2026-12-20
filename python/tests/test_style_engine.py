@@ -122,6 +122,19 @@ def compiled(theme: Theme, registry: TypeRegistry | None = None):
     return result.theme
 
 
+def test_palette_collision_preserves_text_and_solid_fills() -> None:
+    for paper, ink, contrast in ((250, 240, 0), (1, 2, 7)):
+        bg = Color.rgb(paper, paper, paper)
+        style = Style(Color.rgb(ink, ink, ink), bg, Attr.BOLD)
+        reduced = degrade_style(style, ColorLevel.COLORS_8)
+        assert reduced.fg == Color.named(contrast)
+        assert reduced.bg == degrade_color(bg, ColorLevel.COLORS_8)
+        assert reduced.attrs == Attr.BOLD
+        assert degrade_style(style, ColorLevel.TRUECOLOR) == style
+        solid = degrade_style(Style(bg, bg), ColorLevel.COLORS_8)
+        assert solid.fg == solid.bg
+
+
 def test_color_degradation_matches_cie76_reference_table() -> None:
     cases = (
         (255, 0, 0, 196),
