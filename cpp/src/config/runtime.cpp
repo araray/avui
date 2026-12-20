@@ -526,6 +526,31 @@ void apply_special_config(Widget& widget, const json& config,
             }
             table->set_columns(std::move(values));
         }
+        const auto& renderers = config.at("renderers");
+        const std::string path = child_path(object_path, "renderers");
+        if (!renderers.is_object()) {
+            fail(widget_id, path, "expected a map of column keys to renderer names");
+        }
+        if (!renderers.empty()) {
+            auto specs = table->columns();
+            for (auto it = renderers.begin(); it != renderers.end(); ++it) {
+                const auto column = std::find_if(
+                    specs.begin(), specs.end(), [&](const auto& spec) {
+                        return spec.key == it.key();
+                    });
+                const auto name = required_string(renderers, it.key(), widget_id, path);
+                if (column == specs.end() || name.empty()) {
+                    fail(widget_id, child_path(path, it.key()),
+                         "expected an existing column and nonempty renderer name");
+                }
+                if (!column->cell_renderer.empty() && column->cell_renderer != name) {
+                    fail(widget_id, child_path(path, it.key()),
+                         "renderer conflicts with column cell_renderer");
+                }
+                column->cell_renderer = name;
+            }
+            table->set_columns(std::move(specs));
+        }
         const json& sort = config.at("sort");
         if (!sort.empty() &&
             !table->set_sort(
@@ -555,11 +580,6 @@ void apply_special_config(Widget& widget, const json& config,
             consumed.insert("filter");
         }
         consumed.insert({"columns", "sort"});
-        if (!config.at("renderers").empty()) {
-            fail(widget_id, child_path(object_path, "renderers"),
-                 "inline renderer declarations have no executable runtime "
-                 "form; use registered renderer names");
-        }
         consumed.insert("renderers");
     }
     if (auto* menu = dynamic_cast<widgets::Menu*>(&widget)) {

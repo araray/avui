@@ -1,6 +1,8 @@
 // Table implementation — file 05 §6.2.7 (AVUI-WID-020/021).
 #include <avui/widgets/table.hpp>
 
+#include "item_renderers.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -847,8 +849,7 @@ std::string Table::format_cell(const nlohmann::json& record,
         return default_cell_text(*value, column, error);
     }
     const ItemRendererRegistry::Renderer* renderer =
-        renderers_ != nullptr ? renderers_->lookup(column.cell_renderer)
-                              : nullptr;
+        detail::item_renderer(renderers_, column.cell_renderer);
     if (renderer == nullptr) {
         error = true;
         return kCellErrorGlyph;
@@ -874,8 +875,7 @@ std::string Table::render_row(const nlohmann::json& record, bool& error) const {
         return {};
     }
     const ItemRendererRegistry::Renderer* renderer =
-        renderers_ != nullptr ? renderers_->lookup(row_renderer_.get())
-                              : nullptr;
+        detail::item_renderer(renderers_, row_renderer_.get());
     if (renderer == nullptr) {
         error = true;
         return kCellErrorGlyph;
@@ -1495,8 +1495,7 @@ void Table::rebuild_index(bool announce_filter_change,
 
     if (mounted()) {
         const auto registered = [this](const std::string& name) {
-            return name.empty() || (renderers_ != nullptr &&
-                                    renderers_->lookup(name) != nullptr);
+            return name.empty() || detail::item_renderer(renderers_, name) != nullptr;
         };
         if (!registered(row_renderer_.get())) {
             filter_error_ =

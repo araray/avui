@@ -11,6 +11,7 @@ import json
 from typing import Any, cast
 import weakref
 
+from ._item_renderers import item_renderer
 from avui.commands import (
     ArgField,
     ArgKind,
@@ -830,11 +831,7 @@ class ListView(DataWidget):
                     self._truncated_rendered_items
                 )
             return (rendered, "")
-        renderer = (
-            None
-            if self._renderers is None
-            else self._renderers.lookup(self.item_renderer)
-        )
+        renderer = item_renderer(self._renderers, self.item_renderer)
         if renderer is None:
             self._renderer_failures = _saturating_counter(self._renderer_failures)
             return (
@@ -1011,10 +1008,7 @@ class ListView(DataWidget):
             not self._filter_error
             and self.item_renderer
             and self.mounted
-            and (
-                self._renderers is None
-                or self._renderers.lookup(self.item_renderer) is None
-            )
+            and item_renderer(self._renderers, self.item_renderer) is None
         ):
             self._set_filter_error(
                 f"renderer {self.item_renderer!r} is not registered"

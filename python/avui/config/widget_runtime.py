@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 from typing import Any, NoReturn, cast
 
@@ -733,6 +733,28 @@ def _apply_special_config(
                 raise
             except (TypeError, ValueError, RuntimeError) as error:
                 _fail(widget_id, f"{object_path}/columns", str(error))
+        path = f"{object_path}/renderers"
+        renderers = _object(config.get("renderers"), widget_id, path, "renderers")
+        if renderers:
+            specs = {column.key: column for column in widget.columns}
+            for key, name in renderers.items():
+                if key not in specs or not isinstance(name, str) or not name:
+                    _fail(
+                        widget_id,
+                        f"{path}/{key}",
+                        "expected an existing column and nonempty renderer name",
+                    )
+                if specs[key].cell_renderer and specs[key].cell_renderer != name:
+                    _fail(
+                        widget_id,
+                        f"{path}/{key}",
+                        "renderer conflicts with column cell_renderer",
+                    )
+                specs[key] = replace(specs[key], cell_renderer=name)
+            try:
+                widget.set_columns(list(specs.values()))
+            except (TypeError, ValueError, RuntimeError) as error:
+                _fail(widget_id, path, str(error))
         sorting = _array(
             config.get("sort"), widget_id, f"{object_path}/sort", "table sort"
         )
@@ -759,20 +781,6 @@ def _apply_special_config(
                     )
             consumed.add("filter")
         consumed.update({"columns", "sort"})
-        renderers = config.get("renderers")
-        if not isinstance(renderers, (list, dict)):
-            _fail(
-                widget_id,
-                f"{object_path}/renderers",
-                "renderers must be an array or object",
-            )
-        if renderers:
-            _fail(
-                widget_id,
-                f"{object_path}/renderers",
-                "inline renderer declarations have no executable runtime form; "
-                "use registered renderer names",
-            )
         consumed.add("renderers")
     if isinstance(widget, Menu):
         separators = _array(

@@ -1,6 +1,8 @@
 // ListView implementation — file 05 §6.2.6 (AVUI-WID-017).
 #include <avui/widgets/list_view.hpp>
 
+#include "item_renderers.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <limits>
@@ -564,8 +566,7 @@ std::string ListView::render_record(const nlohmann::json& record,
         rendered = default_record_text(record);
     } else {
         const ItemRendererRegistry::Renderer* renderer =
-            renderers_ != nullptr ? renderers_->lookup(item_renderer_.get())
-                                  : nullptr;
+            detail::item_renderer(renderers_, item_renderer_.get());
         if (renderer == nullptr) {
             saturating_increment(renderer_failures_);
             if (error != nullptr) {
@@ -732,8 +733,7 @@ void ListView::rebuild_index(bool announce_filter_change) {
         }
     }
     if (filter_error_.empty() && !item_renderer_.get().empty() && mounted() &&
-        (renderers_ == nullptr ||
-         renderers_->lookup(item_renderer_.get()) == nullptr)) {
+        detail::item_renderer(renderers_, item_renderer_.get()) == nullptr) {
         set_error("renderer '" + item_renderer_.get() +
                   "' is not registered");
         renderer_failed_ = true;

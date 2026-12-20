@@ -15,6 +15,7 @@ from typing import Any, TypeAlias, cast
 from uuid import uuid4
 import weakref
 
+from ._item_renderers import item_renderer
 from avui.commands import (
     ArgField,
     ArgKind,
@@ -1677,11 +1678,7 @@ class Table(DataWidget):
         value = record[column.key]
         if not column.cell_renderer:
             return self._default_cell_text(value, column)
-        renderer = (
-            None
-            if self._renderers is None
-            else self._renderers.lookup(column.cell_renderer)
-        )
+        renderer = item_renderer(self._renderers, column.cell_renderer)
         if renderer is None:
             return (CELL_ERROR_GLYPH, True)
         try:
@@ -1705,11 +1702,7 @@ class Table(DataWidget):
     def _render_row(self, record: JsonValue) -> tuple[str, bool]:
         if not self._row_renderer.get():
             return ("", False)
-        renderer = (
-            None
-            if self._renderers is None
-            else self._renderers.lookup(self._row_renderer.get())
-        )
+        renderer = item_renderer(self._renderers, self._row_renderer.get())
         if renderer is None:
             return (CELL_ERROR_GLYPH, True)
         try:
@@ -2261,9 +2254,7 @@ class Table(DataWidget):
                 column.cell_renderer for column in self._columns
             ]
             for name in renderer_names:
-                if name and (
-                    self._renderers is None or self._renderers.lookup(name) is None
-                ):
+                if name and item_renderer(self._renderers, name) is None:
                     self._filter_error = f"renderer {name!r} is not registered"
                     self._renderer_configuration_error = True
                     break
