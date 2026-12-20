@@ -1,0 +1,142 @@
+{
+  "label": [
+    "Show a short, read-only caption. The text constructor gives the label content and a stable ID in one step.",
+    "Narrow the viewport until the greeting no longer fits. Compare wrapping with ellipsis. Keep the same ID when translating the caption."
+  ],
+  "button": [
+    "Present a single action. The brackets belong to the widget. Its text describes the outcome of activation.",
+    "The sample only paints a button. In an application bind it to a registered command, then test focused Enter, pointer activation and a second press while busy."
+  ],
+  "checkbox": [
+    "Represent an independent decision. The mark carries the state even when the terminal drops color.",
+    "Clear the initial check and compare the two frames. Use separate IDs for independent choices so one change cannot overwrite another."
+  ],
+  "toggle": [
+    "Expose a persistent on/off mode with an explicit word. The label names the thing being switched.",
+    "Switch the value to false. If applying that change can fail, restore the last confirmed state and show the reason near the control."
+  ],
+  "radio-group": [
+    "Offer mutually exclusive options with stable values. The filled circle identifies the selection and the leading pointer marks the cursor.",
+    "Reorder the options after selecting juice. A saved value should follow the drink across translation and reordering."
+  ],
+  "text-input": [
+    "Edit a single line. The value takes precedence over placeholder text. Accented characters here exercise the UTF-8 path.",
+    "Clear the value to see the hint. Test deletion around an accented grapheme. Give the field a persistent visible label when the hint disappears."
+  ],
+  "text-area": [
+    "Keep a multiline draft. The line-number gutter reduces the width left for content.",
+    "Try a long third line and narrow the viewport. Compare a wrapped continuation with a stored newline before using screen rows as document positions."
+  ],
+  "text-view": [
+    "Present a read-only log. The example supplies a complete string to the text buffer in one operation.",
+    "Append another line after scrolling back. Decide whether the view should follow the tail or preserve the reader’s earlier position."
+  ],
+  "markdown-view": [
+    "Render structured prose in terminal cells. The source includes a heading, list, emphasis and inline code.",
+    "Inspect the actual projected lines. Test a narrow width and an oversized block before relying on desktop Markdown conventions. The native class name is lowercase markdown_view."
+  ],
+  "progress-bar": [
+    "Express bounded progress in domain units. Nine of twelve produces a three-quarter fill. The label is laid over the bar.",
+    "Set the value to zero and then to twelve. Distinguish an unknown total from zero progress. Use indeterminate mode while an operation discovers its size."
+  ],
+  "status-bar": [
+    "Anchor a compact field to the right while a flexible title takes the remaining space. Field IDs separate updates from position.",
+    "Replace the title with a long track name. Check which field loses space and whether the elapsed time is still readable."
+  ],
+  "frame": [
+    "Surround one child with a title, inset and footer. Padding is inside the border and consumes real rows and columns.",
+    "Change the padding from one to zero. Count how many rows return to the child. Avoid adding a second frame just to create a gap."
+  ],
+  "stack": [
+    "Place children in source order on a single axis. This example leaves one empty row between independent labels.",
+    "Add a third child, then specify tracks if one needs a fixed extent. Gaps consume space before any flexible track can take the remainder."
+  ],
+  "flex": [
+    "Share spare width among three captions. The first two children have different grow weights while the last retains its natural width.",
+    "Make the artist name longer. Growth weights distribute spare space after measurement, so the final widths need not have a two-to-one ratio."
+  ],
+  "grid": [
+    "Set up two tracks in each direction, then place four cells by row and column. The first column is fixed at 18 cells.",
+    "Increase the first track and watch the second move. Keep data order separate from visual placement if the reading order matters."
+  ],
+  "dock": [
+    "Reserve a header and footer at opposite edges before giving a body the remaining rectangle. All three arrays follow child order.",
+    "Reduce the height to three rows. Keep the fill child last so earlier reservations remain visible."
+  ],
+  "split": [
+    "Divide a surface into a narrow list and a wider preview. The divider uses part of the available width.",
+    "Adjust weights and minima together. Dragging a divider or restoring its position on a smaller terminal can expose an impossible minimum."
+  ],
+  "overlay": [
+    "Paint a badge over an existing row. The second child occupies a rectangle starting at column 22.",
+    "Reverse child order and inspect what disappears. A visual overlay alone provides no focus trap. Use a dialog when the user must make a decision first."
+  ],
+  "tabs": [
+    "Hold multiple pages in one region. Index one selects the second page before the initial paint. This example shows the active content.",
+    "Change the index to zero. If you need visible navigation chrome, compose it with the page region and wire the activation command explicitly."
+  ],
+  "scroll-view": [
+    "Clip a stack of twenty stops to seven rows. The child owns the content, while the viewport controls which portion is visible.",
+    "Move the viewport until the last stop appears. Test a resize while scrolled. For a large keyed collection, prefer a virtualized list over thousands of child labels."
+  ],
+  "list-view": [
+    "Display records from a keyed model. Each record supplies a stable identity and a human-readable caption.",
+    "Replace the records in reverse order while keeping the keys. A selected item should retain its identity. Avoid deriving keys from positions in real feeds."
+  ],
+  "table": [
+    "Declare the row key, column types and width policies before applying a replacement batch. Sorting can then use numeric tempo values.",
+    "Try 99 and 106 to reveal accidental string sorting. In C++ the model is borrowed, so its owner stays alive until the tree has unmounted the table."
+  ],
+  "tree-view": [
+    "Build a parent first, add two children under its key and expand the branch. The connectors show hierarchy independently of color.",
+    "Collapse the parent and count the visible rows. A missing parent or duplicate key is a model error. Handle that error before requesting expansion."
+  ],
+  "select": [
+    "Show a compact selection field and its expanded options. Populate the model first and open the popup after mounting.",
+    "Compare placeholder, cursor and committed value. Moving the cursor is a preview. Verify that dismissing the popup leaves an earlier choice intact."
+  ],
+  "menu": [
+    "Group actions in a popup. An attached command registry, focus scope and router let the menu participate in normal event delivery.",
+    "This menu demonstrates presentation. Wire commands before expecting file operations. Test dismissal and focus return to the opening control."
+  ],
+  "command-palette": [
+    "Put searchable actions in a transient surface. The small model makes it easy to see which rows remain when the query changes.",
+    "Filter for a substring with no matches and then clear it. Validate any arguments and permission checks at command execution as well as in the picker."
+  ],
+  "dialog": [
+    "Ask a focused question with explicit default and cancel actions. The action array is JSON-shaped in both implementations.",
+    "Swap the action order while retaining the roles. Test Enter and Escape, then ensure the opener receives focus again. Reserve default activation for a safe choice."
+  ],
+  "notification-center": [
+    "Post a transient status message after the notification center joins the tree. Its title supplies context and its body reports the result.",
+    "Post several messages, advance the scheduler and inspect visible and historical counts. A choice that must be answered belongs in a dialog."
+  ],
+  "canvas": [
+    "Draw a miniature spectrum with a custom paint callback inside the built-in canvas. Each bar uses local coordinates and a second color for the peak.",
+    "Shorten the available rectangle and check clipping. Keep I/O and state mutation out of paint. Compute new samples elsewhere and invalidate the view on the writer."
+  ],
+  "agent-graph": [
+    "Connect two tasks by ID. The second node depends on the first. The graph also projects state and details for the current selection.",
+    "Change the second task to a waiting state. Preserve the dependency ID when changing the label. Introduce a missing dependency in an isolated test and check the diagnostic."
+  ],
+  "agent-composer": [
+    "Edit a multiline request before handing it to a session. This example leaves the draft unsent.",
+    "Check newline insertion separately from submit. Preserve the draft when admission fails. Do not clear it solely because a key reached the editor."
+  ],
+  "agent-transcript": [
+    "Append speaker-tagged blocks to a bounded conversation model. Explicit fixture timestamps explain the 1970 date in this capture.",
+    "Append another assistant block and compare it with streaming a chunk into the existing block. Keep message identity stable while rendering partial output."
+  ],
+  "agent-diff-view": [
+    "Load a one-hunk unified patch. The old and new line numbers belong to different files. A trace ID ties the preview to its operation.",
+    "Change a hunk count and inspect the parse result. This is a review surface. Loading the patch leaves the filesystem untouched. Check the native file-heading encoding on this revision."
+  ],
+  "agent-tool-inspector": [
+    "Open a call, append its output and close it using monotonic timestamps. The duration column shows 155 minus 100 milliseconds.",
+    "Compare the running row with the terminal state. The engines allocate narrow columns differently. Use the detail view for long arguments and sanitize them before display."
+  ],
+  "agent-approval": [
+    "Present a high-risk request through an attached approval registry. The example supplies an origin, operation, target, arguments, trace and timeout. It never performs a write.",
+    "Let the request expire before submitting an answer. Recheck request identity and scope before execution. Never treat a highlighted Allow button as a grant."
+  ]
+}

@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(avui_components LANGUAGES CXX)
+find_package(AVUI CONFIG REQUIRED COMPONENTS core)
+add_executable(gallery gallery.cpp)
+target_compile_features(gallery PRIVATE cxx_std_17)
+target_link_libraries(gallery PRIVATE AVUI::core)

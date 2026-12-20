@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AVUI • The component manual</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff6e7;color:#101529;font:17px/1.55 Lato,system-ui,sans-serif}
+main,header>div,nav>div{max-width:1390px;margin:auto;padding:0 4vw}
+header,nav,.code{background:#101529;color:#fff6e7}header>div{padding-top:48px;padding-bottom:28px}
+header img{width:185px;max-width:50vw}h1{font-size:clamp(38px,6vw,78px);line-height:1.04;letter-spacing:-.045em;margin:24px 0 12px}
+header p{max-width:740px;color:#f4dcb7}header a{color:#ffaf27}
+nav{position:sticky;top:0;z-index:1;border-bottom:6px solid #d7371d}nav>div,.switch{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:15px;padding-top:10px}
+input,select,button{border:1px solid #7683a1;border-radius:3px;color:inherit;background:#1a2541;padding:10px;font:15px system-ui}
+input::placeholder{color:#b5c3da}input{min-width:0;flex:1}button{cursor:pointer}button[aria-pressed=true]{color:#101529;background:#ffaf27;border-color:#ffaf27}
+article{padding:48px 0;border-bottom:1px solid #b7ad9b;display:grid;grid-template-columns:1fr 1fr;gap:4%;align-items:start;scroll-margin-top:95px}
+article[hidden]{display:none}h2{font-size:clamp(24px,3vw,42px);margin:4px 0;letter-spacing:-.035em}
+small,output{font:700 15px 'JetBrains Mono',monospace}small{text-transform:uppercase;color:#a52c1a}a{color:#2457a1}h2 a{text-decoration:none;color:#101529}
+article img{width:100%;display:block;margin:24px 0;border-radius:4px}.hint{border-left:5px solid #ffaf27;padding-left:15px}.hint strong{display:block}
+.code,.description{min-width:0}.code{padding:10px 20px 14px;border-top:5px solid #2457a1;border-radius:5px}
+pre{white-space:pre;overflow:auto;padding:0 0 12px;margin:5px 0}code{font:14px/1.65 'JetBrains Mono',monospace}
+@media(max-width:850px){article{display:block;scroll-margin-top:150px}.code{margin-top:22px}output{font-size:13px}select{max-width:42%}}
+</style>
+<header><div><img src="../../branding/logo/avui-wordmark.svg" alt="AVUI">
+<h1>The component manual</h1><p>Browse 35 built-in widgets. Inspect the frame, compare Python with C++ and try one small change. Captures use the Python host. The native diff heading and inspector widths differ.</p>
+<a href="components.md">Setup and host conventions</a> · <a href="../../examples/components/gallery.py">Python source</a> · <a href="../../examples/components/gallery.cpp">C++ source</a></div></header>
+<nav><div><input aria-label="Find a widget" placeholder="Find a widget or a method…" type="search"><select aria-label="Filter by section"><option value="">All sections</option><option>Text and input</option><option>Feedback</option><option>Layout</option><option>Collections</option><option>Choices and overlays</option><option>Drawing</option><option>Agent sessions</option></select><output aria-live="polite">35 / 35</output></div></nav>
+<main><article id="label" data-section="Text and input">
+<div class="description"><small>01 / Text and input</small>
+<h2><a href="#label">label</a></h2><p>Show a short, read-only caption. The text constructor gives the label content and a stable ID in one step.</p>
+<img src="../assets/widgets/label.png" alt="label committed terminal frame">
+<p class="hint"><strong>Try it</strong> Narrow the viewport until the greeting no longer fits. Compare wrapping with ellipsis. Keep the same ID when translating the caption.</p>
+<a href="widget-reference.md#label">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def label():
+    return w.Label(&quot;Bom dia, Porto Alegre!&quot;, id=&quot;welcome&quot;)</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Label&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_text(&quot;Bom dia, Porto Alegre!&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="button" data-section="Text and input">
+<div class="description"><small>02 / Text and input</small>
+<h2><a href="#button">button</a></h2><p>Present a single action. The brackets belong to the widget. Its text describes the outcome of activation.</p>
+<img src="../assets/widgets/button.png" alt="button committed terminal frame">
+<p class="hint"><strong>Try it</strong> The sample only paints a button. In an application bind it to a registered command, then test focused Enter, pointer activation and a second press while busy.</p>
+<a href="widget-reference.md#button">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def button():
+    v = w.Button(C(&quot;play&quot;))
+    v.set_text(&quot;Play next track&quot;)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Button&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_text(&quot;Play next track&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="checkbox" data-section="Text and input">
+<div class="description"><small>03 / Text and input</small>
+<h2><a href="#checkbox">checkbox</a></h2><p>Represent an independent decision. The mark carries the state even when the terminal drops color.</p>
+<img src="../assets/widgets/checkbox.png" alt="checkbox committed terminal frame">
+<p class="hint"><strong>Try it</strong> Clear the initial check and compare the two frames. Use separate IDs for independent choices so one change cannot overwrite another.</p>
+<a href="widget-reference.md#checkbox">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def checkbox():
+    v = w.Checkbox(C(&quot;picnic&quot;))
+    v.set_label(&quot;Pack the picnic basket&quot;)
+    v.set_checked(True)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Checkbox&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_label(&quot;Pack the picnic basket&quot;);
+v.set_checked(true);
+root = std::move(item);</code></pre></div></article>
+<article id="toggle" data-section="Text and input">
+<div class="description"><small>04 / Text and input</small>
+<h2><a href="#toggle">toggle</a></h2><p>Expose a persistent on/off mode with an explicit word. The label names the thing being switched.</p>
+<img src="../assets/widgets/toggle.png" alt="toggle committed terminal frame">
+<p class="hint"><strong>Try it</strong> Switch the value to false. If applying that change can fail, restore the last confirmed state and show the reason near the control.</p>
+<a href="widget-reference.md#toggle">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def toggle():
+    v = w.Toggle(C(&quot;radio&quot;))
+    v.set_label(&quot;Radio Sul&quot;)
+    v.set_checked(True)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Toggle&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_label(&quot;Radio Sul&quot;);
+v.set_checked(true);
+root = std::move(item);</code></pre></div></article>
+<article id="radio-group" data-section="Text and input">
+<div class="description"><small>05 / Text and input</small>
+<h2><a href="#radio-group">radio-group</a></h2><p>Offer mutually exclusive options with stable values. The filled circle identifies the selection and the leading pointer marks the cursor.</p>
+<img src="../assets/widgets/radio-group.png" alt="radio-group committed terminal frame">
+<p class="hint"><strong>Try it</strong> Reorder the options after selecting juice. A saved value should follow the drink across translation and reordering.</p>
+<a href="widget-reference.md#radio-group">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def radio_group():
+    v = w.RadioGroup(C(&quot;drink&quot;))
+    v.set_options(
+        [w.RadioOption(&quot;tea&quot;, &quot;Mate&quot;), w.RadioOption(&quot;juice&quot;, &quot;Orange juice&quot;)]
+    )
+    v.set_value(&quot;juice&quot;)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;RadioGroup&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_options({{&quot;tea&quot;, &quot;Mate&quot;}, {&quot;juice&quot;, &quot;Orange juice&quot;}});
+v.set_value(&quot;juice&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="text-input" data-section="Text and input">
+<div class="description"><small>06 / Text and input</small>
+<h2><a href="#text-input">text-input</a></h2><p>Edit a single line. The value takes precedence over placeholder text. Accented characters here exercise the UTF-8 path.</p>
+<img src="../assets/widgets/text-input.png" alt="text-input committed terminal frame">
+<p class="hint"><strong>Try it</strong> Clear the value to see the hint. Test deletion around an accented grapheme. Give the field a persistent visible label when the hint disappears.</p>
+<a href="widget-reference.md#text-input">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def text_input():
+    v = w.TextInput(C(&quot;name&quot;))
+    v.set_placeholder(&quot;Station name&quot;)
+    v.set_value(&quot;Rádio Guaíba&quot;)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;TextInput&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_placeholder(&quot;Station name&quot;);
+v.set_value(&quot;Rádio Guaíba&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="text-area" data-section="Text and input">
+<div class="description"><small>07 / Text and input</small>
+<h2><a href="#text-area">text-area</a></h2><p>Keep a multiline draft. The line-number gutter reduces the width left for content.</p>
+<img src="../assets/widgets/text-area.png" alt="text-area committed terminal frame">
+<p class="hint"><strong>Try it</strong> Try a long third line and narrow the viewport. Compare a wrapped continuation with a stored newline before using screen rows as document positions.</p>
+<a href="widget-reference.md#text-area">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def text_area():
+    v = w.TextArea(C(&quot;draft&quot;))
+    v.set_line_numbers(True)
+    v.set_text(
+        &quot;Things for the trail\nWater, map, bergamotas\nMeet at the pier at 09:00&quot;
+    )
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;TextArea&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_line_numbers(true);
+v.set_text(&quot;Things for the trail\nWater, map, bergamotas\nMeet at the pier &quot;
+           &quot;at 09:00&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="text-view" data-section="Text and input">
+<div class="description"><small>08 / Text and input</small>
+<h2><a href="#text-view">text-view</a></h2><p>Present a read-only log. The example supplies a complete string to the text buffer in one operation.</p>
+<img src="../assets/widgets/text-view.png" alt="text-view committed terminal frame">
+<p class="hint"><strong>Try it</strong> Append another line after scrolling back. Decide whether the view should follow the tail or preserve the reader’s earlier position.</p>
+<a href="widget-reference.md#text-view">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def text_view():
+    v = w.TextView(C(&quot;log&quot;))
+    v.set_text(&quot;08:15   Opened the studio\n08:18   Tuned to Radio Sul\n08:20   On air!&quot;)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;TextView&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_text(&quot;08:15   Opened the studio\n08:18   Tuned to Radio Sul\n08:20   &quot;
+           &quot;On air!&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="markdown-view" data-section="Text and input">
+<div class="description"><small>09 / Text and input</small>
+<h2><a href="#markdown-view">markdown-view</a></h2><p>Render structured prose in terminal cells. The source includes a heading, list, emphasis and inline code.</p>
+<img src="../assets/widgets/markdown-view.png" alt="markdown-view committed terminal frame">
+<p class="hint"><strong>Try it</strong> Inspect the actual projected lines. Test a narrow width and an oversized block before relying on desktop Markdown conventions. The native class name is lowercase markdown_view.</p>
+<a href="widget-reference.md#markdown-view">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def markdown_view():
+    v = w.MarkdownView(C(&quot;notes&quot;))
+    v.set_markdown(
+        &quot;# Weekend in the south\n\n* Bring **fruit**\n* Take the ferry\n\n`meet 09:00`&quot;
+    )
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;markdown_view&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_markdown(&quot;# Weekend in the south\n\n* Bring **fruit**\n* Take the &quot;
+               &quot;ferry\n\n`meet 09:00`&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="progress-bar" data-section="Feedback">
+<div class="description"><small>10 / Feedback</small>
+<h2><a href="#progress-bar">progress-bar</a></h2><p>Express bounded progress in domain units. Nine of twelve produces a three-quarter fill. The label is laid over the bar.</p>
+<img src="../assets/widgets/progress-bar.png" alt="progress-bar committed terminal frame">
+<p class="hint"><strong>Try it</strong> Set the value to zero and then to twelve. Distinguish an unknown total from zero progress. Use indeterminate mode while an operation discovers its size.</p>
+<a href="widget-reference.md#progress-bar">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def progress_bar():
+    v = w.ProgressBar(C(&quot;mix&quot;))
+    v.set_range(0, 12)
+    v.set_value(9)
+    v.set_label(&quot;Mixing 9 of 12&quot;)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;ProgressBar&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_range(0, 12);
+v.set_value(9);
+v.set_label(&quot;Mixing 9 of 12&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="status-bar" data-section="Feedback">
+<div class="description"><small>11 / Feedback</small>
+<h2><a href="#status-bar">status-bar</a></h2><p>Anchor a compact field to the right while a flexible title takes the remaining space. Field IDs separate updates from position.</p>
+<img src="../assets/widgets/status-bar.png" alt="status-bar committed terminal frame">
+<p class="hint"><strong>Try it</strong> Replace the title with a long track name. Check which field loses space and whether the elapsed time is still readable.</p>
+<a href="widget-reference.md#status-bar">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def status_bar():
+    v = w.StatusBar(C(&quot;status&quot;))
+    v.set_fields(
+        [
+            {&quot;id&quot;: &quot;track&quot;, &quot;text&quot;: &quot;Side A  /  Doce de sol&quot;, &quot;width&quot;: &quot;flex&quot;},
+            {&quot;id&quot;: &quot;time&quot;, &quot;text&quot;: &quot;02:31&quot;, &quot;width&quot;: &quot;auto&quot;, &quot;align&quot;: &quot;right&quot;},
+        ]
+    )
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;StatusBar&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_fields({{{&quot;id&quot;, &quot;track&quot;},
+               {&quot;text&quot;, &quot;Side A  /  Doce de sol&quot;},
+               {&quot;width&quot;, &quot;flex&quot;}},
+              {{&quot;id&quot;, &quot;time&quot;},
+               {&quot;text&quot;, &quot;02:31&quot;},
+               {&quot;width&quot;, &quot;auto&quot;},
+               {&quot;align&quot;, &quot;right&quot;}}});
+root = std::move(item);</code></pre></div></article>
+<article id="frame" data-section="Layout">
+<div class="description"><small>12 / Layout</small>
+<h2><a href="#frame">frame</a></h2><p>Surround one child with a title, inset and footer. Padding is inside the border and consumes real rows and columns.</p>
+<img src="../assets/widgets/frame.png" alt="frame committed terminal frame">
+<p class="hint"><strong>Try it</strong> Change the padding from one to zero. Count how many rows return to the child. Avoid adding a second frame just to create a gap.</p>
+<a href="widget-reference.md#frame">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def frame():
+    v = w.Frame(C(&quot;sleeve&quot;))
+    v.set_title(&quot;Vinyl club&quot;)
+    v.set_footer(&quot;Side B&quot;)
+    v.set_padding(1)
+    v.add_child(w.Label(&quot;Samba lunar&quot;, id=&quot;artist&quot;))
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Frame&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_title(&quot;Vinyl club&quot;);
+v.set_footer(&quot;Side B&quot;);
+v.set_padding(1);
+v.add_child(caption(&quot;artist&quot;, &quot;Samba lunar&quot;));
+root = std::move(item);</code></pre></div></article>
+<article id="stack" data-section="Layout">
+<div class="description"><small>13 / Layout</small>
+<h2><a href="#stack">stack</a></h2><p>Place children in source order on a single axis. This example leaves one empty row between independent labels.</p>
+<img src="../assets/widgets/stack.png" alt="stack committed terminal frame">
+<p class="hint"><strong>Try it</strong> Add a third child, then specify tracks if one needs a fixed extent. Gaps consume space before any flexible track can take the remainder.</p>
+<a href="widget-reference.md#stack">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def stack():
+    v = w.Stack(id=&quot;shelf&quot;)
+    v.set_gap(1)
+    v.add_child(w.Label(&quot;01  Dawn at the pier&quot;, id=&quot;first&quot;))
+    v.add_child(w.Label(&quot;02  Sunset in the hills&quot;, id=&quot;second&quot;))
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Stack&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_gap(1);
+v.add_child(caption(&quot;first&quot;, &quot;01  Dawn at the pier&quot;));
+v.add_child(caption(&quot;second&quot;, &quot;02  Sunset in the hills&quot;));
+root = std::move(item);</code></pre></div></article>
+<article id="flex" data-section="Layout">
+<div class="description"><small>14 / Layout</small>
+<h2><a href="#flex">flex</a></h2><p>Share spare width among three captions. The first two children have different grow weights while the last retains its natural width.</p>
+<img src="../assets/widgets/flex.png" alt="flex committed terminal frame">
+<p class="hint"><strong>Try it</strong> Make the artist name longer. Growth weights distribute spare space after measurement, so the final widths need not have a two-to-one ratio.</p>
+<a href="widget-reference.md#flex">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def flex():
+    v = w.Flex(C(&quot;line&quot;))
+    v.set_gap(2)
+    for i, title in enumerate((&quot;Track&quot;, &quot;Artist&quot;, &quot;Time&quot;)):
+        v.add_child(w.Label(title, id=f&quot;field-{i}&quot;))
+    v.set_items([FlexItem(grow=2), FlexItem(grow=1), FlexItem()])
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Flex&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_gap(2);
+v.add_child(caption(&quot;track&quot;, &quot;Track&quot;));
+v.add_child(caption(&quot;artist&quot;, &quot;Artist&quot;));
+v.add_child(caption(&quot;time&quot;, &quot;Time&quot;));
+v.set_items({{2}, {1}, {}});
+root = std::move(item);</code></pre></div></article>
+<article id="grid" data-section="Layout">
+<div class="description"><small>15 / Layout</small>
+<h2><a href="#grid">grid</a></h2><p>Set up two tracks in each direction, then place four cells by row and column. The first column is fixed at 18 cells.</p>
+<img src="../assets/widgets/grid.png" alt="grid committed terminal frame">
+<p class="hint"><strong>Try it</strong> Increase the first track and watch the second move. Keep data order separate from visual placement if the reading order matters.</p>
+<a href="widget-reference.md#grid">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def grid():
+    v = w.Grid(C(&quot;squares&quot;))
+    v.set_columns([Length.cells(18), Length.fill()])
+    v.set_rows([Length.cells(2), Length.cells(2)])
+    for i, title in enumerate(
+        (&quot;North  /  24 C&quot;, &quot;East  /  22 C&quot;, &quot;South  /  20 C&quot;, &quot;West  /  29 C&quot;)
+    ):
+        v.add_child(w.Label(title, id=f&quot;zone-{i}&quot;))
+    v.set_placements([GridPlacement(i // 2, i % 2) for i in range(4)])
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Grid&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_columns({Length::cells(18), Length::fill()});
+v.set_rows({Length::cells(2), Length::cells(2)});
+v.add_child(caption(&quot;n&quot;, &quot;North  /  24 C&quot;));
+v.add_child(caption(&quot;e&quot;, &quot;East  /  22 C&quot;));
+v.add_child(caption(&quot;s&quot;, &quot;South  /  20 C&quot;));
+v.add_child(caption(&quot;w&quot;, &quot;West  /  29 C&quot;));
+v.set_placements({{0, 0}, {0, 1}, {1, 0}, {1, 1}});
+root = std::move(item);</code></pre></div></article>
+<article id="dock" data-section="Layout">
+<div class="description"><small>16 / Layout</small>
+<h2><a href="#dock">dock</a></h2><p>Reserve a header and footer at opposite edges before giving a body the remaining rectangle. All three arrays follow child order.</p>
+<img src="../assets/widgets/dock.png" alt="dock committed terminal frame">
+<p class="hint"><strong>Try it</strong> Reduce the height to three rows. Keep the fill child last so earlier reservations remain visible.</p>
+<a href="widget-reference.md#dock">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def dock():
+    v = w.Dock(C(&quot;page&quot;))
+    v.set_edges([DockEdge.TOP, DockEdge.BOTTOM, DockEdge.FILL])
+    v.set_extents([Length.cells(1), Length.cells(1), Length.fill()])
+    for key, text in [
+        (&quot;title&quot;, &quot;ORLA&quot;),
+        (&quot;footer&quot;, &quot;Last boat  18:30&quot;),
+        (&quot;body&quot;, &quot;  Cais  &gt;  Centro  &gt;  Cristal&quot;),
+    ]:
+        v.add_child(w.Label(text, id=key))
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Dock&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_edges({DockEdge::Top, DockEdge::Bottom, DockEdge::Fill});
+v.set_extents({Length::cells(1), Length::cells(1), Length::fill()});
+v.add_child(caption(&quot;title&quot;, &quot;ORLA&quot;));
+v.add_child(caption(&quot;footer&quot;, &quot;Last boat  18:30&quot;));
+v.add_child(caption(&quot;body&quot;, &quot;  Cais  &gt;  Centro  &gt;  Cristal&quot;));
+root = std::move(item);</code></pre></div></article>
+<article id="split" data-section="Layout">
+<div class="description"><small>17 / Layout</small>
+<h2><a href="#split">split</a></h2><p>Divide a surface into a narrow list and a wider preview. The divider uses part of the available width.</p>
+<img src="../assets/widgets/split.png" alt="split committed terminal frame">
+<p class="hint"><strong>Try it</strong> Adjust weights and minima together. Dragging a divider or restoring its position on a smaller terminal can expose an impossible minimum.</p>
+<a href="widget-reference.md#split">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def split():
+    v = w.SplitPane(C(&quot;splitter&quot;))
+    v.set_weights([1, 2])
+    v.add_child(w.Label(&quot;01  Pampa&quot;, id=&quot;item&quot;))
+    v.add_child(w.Label(&quot;A walk in the morning sun&quot;, id=&quot;preview&quot;))
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;SplitPane&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_weights({1, 2});
+v.add_child(caption(&quot;item&quot;, &quot;01  Pampa&quot;));
+v.add_child(caption(&quot;preview&quot;, &quot;A walk in the morning sun&quot;));
+root = std::move(item);</code></pre></div></article>
+<article id="overlay" data-section="Layout">
+<div class="description"><small>18 / Layout</small>
+<h2><a href="#overlay">overlay</a></h2><p>Paint a badge over an existing row. The second child occupies a rectangle starting at column 22.</p>
+<img src="../assets/widgets/overlay.png" alt="overlay committed terminal frame">
+<p class="hint"><strong>Try it</strong> Reverse child order and inspect what disappears. A visual overlay alone provides no focus trap. Use a dialog when the user must make a decision first.</p>
+<a href="widget-reference.md#overlay">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def overlay():
+    v = w.Overlay(C(&quot;layers&quot;))
+    v.add_child(w.Label(&quot;Street market ............................&quot;, id=&quot;base&quot;))
+    v.add_child(w.Label(&quot;[ Open now ]&quot;, id=&quot;badge&quot;))
+    v.set_placements(
+        [
+            OverlayPlacement(Point(0, 0), Size(46, 1)),
+            OverlayPlacement(Point(22, 0), Size(12, 1)),
+        ]
+    )
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Overlay&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.add_child(caption(&quot;base&quot;, &quot;Street market ............................&quot;));
+v.add_child(caption(&quot;badge&quot;, &quot;[ Open now ]&quot;));
+v.set_placements({{{0, 0}, {46, 1}}, {{22, 0}, {12, 1}}});
+root = std::move(item);</code></pre></div></article>
+<article id="tabs" data-section="Layout">
+<div class="description"><small>19 / Layout</small>
+<h2><a href="#tabs">tabs</a></h2><p>Hold multiple pages in one region. Index one selects the second page before the initial paint. This example shows the active content.</p>
+<img src="../assets/widgets/tabs.png" alt="tabs committed terminal frame">
+<p class="hint"><strong>Try it</strong> Change the index to zero. If you need visible navigation chrome, compose it with the page region and wire the activation command explicitly.</p>
+<a href="widget-reference.md#tabs">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def tabs():
+    v = w.Tabs(C(&quot;albums&quot;))
+    v.add_child(w.Label(&quot;Sunrise at the pier&quot;, id=&quot;first&quot;))
+    v.add_child(w.Label(&quot;Now playing   /   Samba lunar&quot;, id=&quot;second&quot;))
+    v.set_active_index(1)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Tabs&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.add_child(caption(&quot;first&quot;, &quot;Sunrise at the pier&quot;));
+v.add_child(caption(&quot;second&quot;, &quot;Now playing   /   Samba lunar&quot;));
+v.set_active_index(1);
+root = std::move(item);</code></pre></div></article>
+<article id="scroll-view" data-section="Layout">
+<div class="description"><small>20 / Layout</small>
+<h2><a href="#scroll-view">scroll-view</a></h2><p>Clip a stack of twenty stops to seven rows. The child owns the content, while the viewport controls which portion is visible.</p>
+<img src="../assets/widgets/scroll-view.png" alt="scroll-view committed terminal frame">
+<p class="hint"><strong>Try it</strong> Move the viewport until the last stop appears. Test a resize while scrolled. For a large keyed collection, prefer a virtualized list over thousands of child labels.</p>
+<a href="widget-reference.md#scroll-view">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def scroll_view():
+    v = w.ScrollView(C(&quot;viewport&quot;))
+    v.add_child(
+        w.Stack(
+            *(
+                w.Label(f&quot;Stop {i:02}   Tram line B&quot;, id=f&quot;stop-{i}&quot;)
+                for i in range(1, 21)
+            ),
+            id=&quot;stations&quot;,
+        )
+    )
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;ScrollView&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+auto list = std::make_unique&lt;Stack&gt;(config(&quot;stations&quot;));
+for (int i = 1; i &lt;= 20; ++i) {
+  auto id = std::to_string(i);
+  list-&gt;add_child(caption(&quot;stop-&quot; + id, &quot;Stop &quot; +
+                                            std::string(i &lt; 10 ? &quot;0&quot; : &quot;&quot;) +
+                                            id + &quot;   Tram line B&quot;));
+}
+v.add_child(std::move(list));
+root = std::move(item);</code></pre></div></article>
+<article id="list-view" data-section="Collections">
+<div class="description"><small>21 / Collections</small>
+<h2><a href="#list-view">list-view</a></h2><p>Display records from a keyed model. Each record supplies a stable identity and a human-readable caption.</p>
+<img src="../assets/widgets/list-view.png" alt="list-view committed terminal frame">
+<p class="hint"><strong>Try it</strong> Replace the records in reverse order while keeping the keys. A selected item should retain its identity. Avoid deriving keys from positions in real feeds.</p>
+<a href="widget-reference.md#list-view">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def list_view():
+    model = KeyedListModel(&quot;fruit&quot;, &quot;id&quot;)
+    model.replace_all(
+        [
+            {&quot;id&quot;: str(i), &quot;label&quot;: name, &quot;text&quot;: name}
+            for i, name in enumerate((&quot;Bergamota&quot;, &quot;Pitanga&quot;, &quot;Goiaba&quot;))
+        ]
+    )
+    return w.ListView(C(&quot;list&quot;), model)</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;ListView&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.model().replace_all(
+    {{{&quot;id&quot;, &quot;b&quot;}, {&quot;label&quot;, &quot;Bergamota&quot;}, {&quot;text&quot;, &quot;Bergamota&quot;}},
+     {{&quot;id&quot;, &quot;p&quot;}, {&quot;label&quot;, &quot;Pitanga&quot;}, {&quot;text&quot;, &quot;Pitanga&quot;}},
+     {{&quot;id&quot;, &quot;g&quot;}, {&quot;label&quot;, &quot;Goiaba&quot;}, {&quot;text&quot;, &quot;Goiaba&quot;}}});
+root = std::move(item);</code></pre></div></article>
+<article id="table" data-section="Collections">
+<div class="description"><small>22 / Collections</small>
+<h2><a href="#table">table</a></h2><p>Declare the row key, column types and width policies before applying a replacement batch. Sorting can then use numeric tempo values.</p>
+<img src="../assets/widgets/table.png" alt="table committed terminal frame">
+<p class="hint"><strong>Try it</strong> Try 99 and 106 to reveal accidental string sorting. In C++ the model is borrowed, so its owner stays alive until the tree has unmounted the table.</p>
+<a href="widget-reference.md#table">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def table():
+    model = TableModel(
+        &quot;mixes&quot;,
+        &quot;name&quot;,
+        (
+            ColumnMeta(&quot;name&quot;, &quot;string&quot;, &quot;fixed(19)&quot;),
+            ColumnMeta(&quot;bpm&quot;, &quot;int&quot;, &quot;fixed(7)&quot;),
+        ),
+    )
+    model.apply_merge(
+        [{&quot;name&quot;: &quot;Samba lunar&quot;, &quot;bpm&quot;: 106}, {&quot;name&quot;: &quot;Vem dançar&quot;, &quot;bpm&quot;: 122}],
+        MergePolicy.REPLACE,
+    )
+    return w.Table(C(&quot;songs&quot;), model)</code></pre>
+<pre class="cpp" hidden><code>songs = std::make_unique&lt;data::TableModel&gt;(
+    &quot;mixes&quot;, &quot;name&quot;,
+    std::vector&lt;data::ColumnMeta&gt;{
+        {&quot;name&quot;, &quot;string&quot;, &quot;fixed(19)&quot;, true, true},
+        {&quot;bpm&quot;, &quot;int&quot;, &quot;fixed(7)&quot;, true, true}});
+auto item = std::make_unique&lt;Table&gt;(config(&quot;sample&quot;), *songs);
+auto &amp;v = *item;
+v.model().apply_merge({{{&quot;name&quot;, &quot;Samba lunar&quot;}, {&quot;bpm&quot;, 106}},
+                       {{&quot;name&quot;, &quot;Vem dançar&quot;}, {&quot;bpm&quot;, 122}}},
+                      data::MergePolicy::Replace);
+root = std::move(item);</code></pre></div></article>
+<article id="tree-view" data-section="Collections">
+<div class="description"><small>23 / Collections</small>
+<h2><a href="#tree-view">tree-view</a></h2><p>Build a parent first, add two children under its key and expand the branch. The connectors show hierarchy independently of color.</p>
+<img src="../assets/widgets/tree-view.png" alt="tree-view committed terminal frame">
+<p class="hint"><strong>Try it</strong> Collapse the parent and count the visible rows. A missing parent or duplicate key is a model error. Handle that error before requesting expansion.</p>
+<a href="widget-reference.md#tree-view">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def tree_view():
+    model = TreeModel(&quot;music&quot;, &quot;id&quot;)
+    model.add_node({&quot;id&quot;: &quot;albums&quot;, &quot;label&quot;: &quot;Albums&quot;})
+    model.add_node({&quot;id&quot;: &quot;jazz&quot;, &quot;label&quot;: &quot;Jazz at the pier&quot;}, &quot;albums&quot;)
+    model.add_node({&quot;id&quot;: &quot;pop&quot;, &quot;label&quot;: &quot;Pop tropical&quot;}, &quot;albums&quot;)
+    v = w.TreeView(C(&quot;tree&quot;), model)
+    v.expand(&quot;albums&quot;)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;TreeView&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+std::string error;
+auto &amp;m = v.model();
+if (!m.add_node({{&quot;id&quot;, &quot;albums&quot;}, {&quot;label&quot;, &quot;Albums&quot;}}, nullptr, error) ||
+    !m.add_node({{&quot;id&quot;, &quot;jazz&quot;}, {&quot;label&quot;, &quot;Jazz at the pier&quot;}}, &quot;albums&quot;,
+                error) ||
+    !m.add_node({{&quot;id&quot;, &quot;pop&quot;}, {&quot;label&quot;, &quot;Pop tropical&quot;}}, &quot;albums&quot;,
+                error))
+  throw std::runtime_error(error);
+v.expand(&quot;albums&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="select" data-section="Choices and overlays">
+<div class="description"><small>24 / Choices and overlays</small>
+<h2><a href="#select">select</a></h2><p>Show a compact selection field and its expanded options. Populate the model first and open the popup after mounting.</p>
+<img src="../assets/widgets/select.png" alt="select committed terminal frame">
+<p class="hint"><strong>Try it</strong> Compare placeholder, cursor and committed value. Moving the cursor is a preview. Verify that dismissing the popup leaves an earlier choice intact.</p>
+<a href="widget-reference.md#select">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def select():
+    v = w.Select(C(&quot;path&quot;))
+    v.model.replace_all(
+        [{&quot;id&quot;: &quot;lake&quot;, &quot;label&quot;: &quot;Lake&quot;}, {&quot;id&quot;: &quot;hill&quot;, &quot;label&quot;: &quot;Hill&quot;}]
+    )
+    v.set_placeholder(&quot;Trail&quot;)
+    return v, v.open_popup</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Select&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.model().replace_all({{{&quot;id&quot;, &quot;lake&quot;}, {&quot;label&quot;, &quot;Lake&quot;}},
+                       {{&quot;id&quot;, &quot;hill&quot;}, {&quot;label&quot;, &quot;Hill&quot;}}});
+v.set_placeholder(&quot;Trail&quot;);
+after = [&amp;v] { v.open_popup(); };
+root = std::move(item);</code></pre></div></article>
+<article id="menu" data-section="Choices and overlays">
+<div class="description"><small>25 / Choices and overlays</small>
+<h2><a href="#menu">menu</a></h2><p>Group actions in a popup. An attached command registry, focus scope and router let the menu participate in normal event delivery.</p>
+<img src="../assets/widgets/menu.png" alt="menu committed terminal frame">
+<p class="hint"><strong>Try it</strong> This menu demonstrates presentation. Wire commands before expecting file operations. Test dismissal and focus return to the opening control.</p>
+<a href="widget-reference.md#menu">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def menu():
+    v = w.Menu(C(&quot;file&quot;))
+    v.model.replace_all(
+        [{&quot;id&quot;: &quot;save&quot;, &quot;label&quot;: &quot;Save mix&quot;}, {&quot;id&quot;: &quot;new&quot;, &quot;label&quot;: &quot;New mix&quot;}]
+    )
+    return v, v.open_popup</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Menu&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.model().replace_all({{{&quot;id&quot;, &quot;save&quot;}, {&quot;label&quot;, &quot;Save mix&quot;}},
+                       {{&quot;id&quot;, &quot;new&quot;}, {&quot;label&quot;, &quot;New mix&quot;}}});
+after = [&amp;v] { v.open_popup(); };
+root = std::move(item);</code></pre></div></article>
+<article id="command-palette" data-section="Choices and overlays">
+<div class="description"><small>26 / Choices and overlays</small>
+<h2><a href="#command-palette">command-palette</a></h2><p>Put searchable actions in a transient surface. The small model makes it easy to see which rows remain when the query changes.</p>
+<img src="../assets/widgets/command-palette.png" alt="command-palette committed terminal frame">
+<p class="hint"><strong>Try it</strong> Filter for a substring with no matches and then clear it. Validate any arguments and permission checks at command execution as well as in the picker.</p>
+<a href="widget-reference.md#command-palette">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def command_palette():
+    v = w.CommandPalette(C(&quot;palette&quot;))
+    v.model.replace_all(
+        [
+            {&quot;id&quot;: &quot;shuffle&quot;, &quot;label&quot;: &quot;Shuffle tracks&quot;},
+            {&quot;id&quot;: &quot;show&quot;, &quot;label&quot;: &quot;Show queue&quot;},
+        ]
+    )
+    return v, v.open_popup</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;CommandPalette&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.model().replace_all({{{&quot;id&quot;, &quot;shuffle&quot;}, {&quot;label&quot;, &quot;Shuffle tracks&quot;}},
+                       {{&quot;id&quot;, &quot;show&quot;}, {&quot;label&quot;, &quot;Show queue&quot;}}});
+after = [&amp;v] { v.open_popup(); };
+root = std::move(item);</code></pre></div></article>
+<article id="dialog" data-section="Choices and overlays">
+<div class="description"><small>27 / Choices and overlays</small>
+<h2><a href="#dialog">dialog</a></h2><p>Ask a focused question with explicit default and cancel actions. The action array is JSON-shaped in both implementations.</p>
+<img src="../assets/widgets/dialog.png" alt="dialog committed terminal frame">
+<p class="hint"><strong>Try it</strong> Swap the action order while retaining the roles. Test Enter and Escape, then ensure the opener receives focus again. Reserve default activation for a safe choice.</p>
+<a href="widget-reference.md#dialog">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def dialog():
+    v = w.Dialog(C(&quot;confirm&quot;))
+    v.set_title(&quot;Vinyl club&quot;)
+    v.set_body(&quot;Keep this record in your collection?&quot;)
+    v.set_actions(
+        [{&quot;label&quot;: &quot;Keep&quot;, &quot;role&quot;: &quot;default&quot;}, {&quot;label&quot;: &quot;Cancel&quot;, &quot;role&quot;: &quot;cancel&quot;}]
+    )
+    return v, v.open</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;Dialog&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_title(&quot;Vinyl club&quot;);
+v.set_body(&quot;Keep this record in your collection?&quot;);
+v.set_actions({{{&quot;label&quot;, &quot;Keep&quot;}, {&quot;role&quot;, &quot;default&quot;}},
+               {{&quot;label&quot;, &quot;Cancel&quot;}, {&quot;role&quot;, &quot;cancel&quot;}}});
+after = [&amp;v] { v.open(); };
+root = std::move(item);</code></pre></div></article>
+<article id="notification-center" data-section="Choices and overlays">
+<div class="description"><small>28 / Choices and overlays</small>
+<h2><a href="#notification-center">notification-center</a></h2><p>Post a transient status message after the notification center joins the tree. Its title supplies context and its body reports the result.</p>
+<img src="../assets/widgets/notification-center.png" alt="notification-center committed terminal frame">
+<p class="hint"><strong>Try it</strong> Post several messages, advance the scheduler and inspect visible and historical counts. A choice that must be answered belongs in a dialog.</p>
+<a href="widget-reference.md#notification-center">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def notification_center():
+    v = w.NotificationCenter(C(&quot;notices&quot;))
+    return v, lambda: v.post(
+        w.NotificationRequest(&quot;Saved 12 tracks&quot;, title=&quot;Mix ready&quot;)
+    )</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;NotificationCenter&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+after = [&amp;v] {
+  NotificationRequest r;
+  r.message = &quot;Saved 12 tracks&quot;;
+  r.title = &quot;Mix ready&quot;;
+  v.post(r);
+};
+root = std::move(item);</code></pre></div></article>
+<article id="canvas" data-section="Drawing">
+<div class="description"><small>29 / Drawing</small>
+<h2><a href="#canvas">canvas</a></h2><p>Draw a miniature spectrum with a custom paint callback inside the built-in canvas. Each bar uses local coordinates and a second color for the peak.</p>
+<img src="../assets/widgets/canvas.png" alt="canvas committed terminal frame">
+<p class="hint"><strong>Try it</strong> Shorten the available rectangle and check clipping. Keep I/O and state mutation out of paint. Compute new samples elsewhere and invalidate the view on the writer.</p>
+<a href="widget-reference.md#canvas">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def canvas():
+    v = w.CanvasWidget(C(&quot;equalizer&quot;))
+
+    def paint(painter, context):
+        for x, height in enumerate([2, 3, 4, 2, 5, 4, 1, 3, 4, 2, 1, 3, 2, 5, 3, 2]):
+            for y in range(height):
+                color = Color.rgb(255, 185, 55) if y &gt;= 3 else Color.rgb(80, 233, 197)
+                painter.put(Point(2 * x, 4 - y), &quot;█&quot;, 1, Style(fg=color))
+
+    v.set_paint_callback(paint)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;CanvasWidget&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_paint_callback([](Painter &amp;p, const CanvasRenderContext &amp;) {
+  int x = 0;
+  for (int height : {2, 3, 4, 2, 5, 4, 1, 3, 4, 2, 1, 3, 2, 5, 3, 2}) {
+    for (int y = 0; y &lt; height; ++y) {
+      Style s;
+      s.fg = y &gt;= 3 ? Color::rgb(255, 185, 55) : Color::rgb(80, 233, 197);
+      p.put({x, 4 - y}, &quot;█&quot;, 1, s);
+    }
+    x += 2;
+  }
+});
+root = std::move(item);</code></pre></div></article>
+<article id="agent-graph" data-section="Agent sessions">
+<div class="description"><small>30 / Agent sessions</small>
+<h2><a href="#agent-graph">agent-graph</a></h2><p>Connect two tasks by ID. The second node depends on the first. The graph also projects state and details for the current selection.</p>
+<img src="../assets/widgets/agent-graph.png" alt="agent-graph committed terminal frame">
+<p class="hint"><strong>Try it</strong> Change the second task to a waiting state. Preserve the dependency ID when changing the label. Introduce a missing dependency in an isolated test and check the diagnostic.</p>
+<a href="widget-reference.md#agent-graph">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def agent_graph():
+    v = w.AgentGraph(C(&quot;itinerary&quot;))
+    v.model.add_node(
+        w.AgentGraphNode(&quot;plan&quot;, &quot;Plan a picnic&quot;, state=w.AgentTaskState.SUCCEEDED)
+    )
+    v.model.add_node(
+        w.AgentGraphNode(
+            &quot;pack&quot;, &quot;Pack lunch&quot;, state=w.AgentTaskState.RUNNING, dependencies=(&quot;plan&quot;,)
+        )
+    )
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentGraph&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+AgentGraphNode plan{&quot;plan&quot;, &quot;Plan a picnic&quot;}, pack{&quot;pack&quot;, &quot;Pack lunch&quot;};
+plan.state = AgentTaskState::Succeeded;
+pack.state = AgentTaskState::Running;
+pack.dependencies = {&quot;plan&quot;};
+std::string error;
+if (!v.model().add_node(plan, error) || !v.model().add_node(pack, error))
+  throw std::runtime_error(error);
+root = std::move(item);</code></pre></div></article>
+<article id="agent-composer" data-section="Agent sessions">
+<div class="description"><small>31 / Agent sessions</small>
+<h2><a href="#agent-composer">agent-composer</a></h2><p>Edit a multiline request before handing it to a session. This example leaves the draft unsent.</p>
+<img src="../assets/widgets/agent-composer.png" alt="agent-composer committed terminal frame">
+<p class="hint"><strong>Try it</strong> Check newline insertion separately from submit. Preserve the draft when admission fails. Do not clear it solely because a key reached the editor.</p>
+<a href="widget-reference.md#agent-composer">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def agent_composer():
+    v = w.AgentComposer(C(&quot;draft&quot;))
+    v.set_text(&quot;Plan a day trip by ferry.\nStart at the public market.&quot;)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentComposer&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.set_text(&quot;Plan a day trip by ferry.\nStart at the public market.&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="agent-transcript" data-section="Agent sessions">
+<div class="description"><small>32 / Agent sessions</small>
+<h2><a href="#agent-transcript">agent-transcript</a></h2><p>Append speaker-tagged blocks to a bounded conversation model. Explicit fixture timestamps explain the 1970 date in this capture.</p>
+<img src="../assets/widgets/agent-transcript.png" alt="agent-transcript committed terminal frame">
+<p class="hint"><strong>Try it</strong> Append another assistant block and compare it with streaming a chunk into the existing block. Keep message identity stable while rendering partial output.</p>
+<a href="widget-reference.md#agent-transcript">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def agent_transcript():
+    v = w.AgentTranscript(C(&quot;messages&quot;))
+    v.model.append_block(w.TranscriptRole.USER, &quot;Where do we meet?&quot;, 0)
+    v.model.append_block(w.TranscriptRole.ASSISTANT, &quot;By the pier, at sunrise.&quot;, 300)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentTranscript&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.model().append_block(TranscriptRole::User, &quot;Where do we meet?&quot;, 0);
+v.model().append_block(TranscriptRole::Assistant,
+                       &quot;By the pier, at sunrise.&quot;, 300);
+root = std::move(item);</code></pre></div></article>
+<article id="agent-diff-view" data-section="Agent sessions">
+<div class="description"><small>33 / Agent sessions</small>
+<h2><a href="#agent-diff-view">agent-diff-view</a></h2><p>Load a one-hunk unified patch. The old and new line numbers belong to different files. A trace ID ties the preview to its operation.</p>
+<img src="../assets/widgets/agent-diff-view.png" alt="agent-diff-view committed terminal frame">
+<p class="hint"><strong>Try it</strong> Change a hunk count and inspect the parse result. This is a review surface. Loading the patch leaves the filesystem untouched. Check the native file-heading encoding on this revision.</p>
+<a href="widget-reference.md#agent-diff-view">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def agent_diff_view():
+    v = w.AgentDiffView(C(&quot;review&quot;))
+    v.model.load_unified(
+        &quot;--- a/set.txt\n+++ b/set.txt\n@@ -1 +1 @@\n-Morning\n+Sunrise\n&quot;,
+        &quot;set.txt&quot;,
+        &quot;mix-1&quot;,
+    )
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentDiffView&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.model().load_unified(
+    &quot;--- a/set.txt\n+++ b/set.txt\n@@ -1 +1 @@\n-Morning\n+Sunrise\n&quot;,
+    &quot;set.txt&quot;, &quot;mix-1&quot;);
+root = std::move(item);</code></pre></div></article>
+<article id="agent-tool-inspector" data-section="Agent sessions">
+<div class="description"><small>34 / Agent sessions</small>
+<h2><a href="#agent-tool-inspector">agent-tool-inspector</a></h2><p>Open a call, append its output and close it using monotonic timestamps. The duration column shows 155 minus 100 milliseconds.</p>
+<img src="../assets/widgets/agent-tool-inspector.png" alt="agent-tool-inspector committed terminal frame">
+<p class="hint"><strong>Try it</strong> Compare the running row with the terminal state. The engines allocate narrow columns differently. Use the detail view for long arguments and sanitize them before display.</p>
+<a href="widget-reference.md#agent-tool-inspector">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def agent_tool_inspector():
+    v = w.AgentToolInspector(C(&quot;calls&quot;))
+    v.model.begin_call(&quot;c1&quot;, &quot;playlist&quot;, &quot;music.list&quot;, {}, &quot;trace-1&quot;, 100)
+    v.model.append_stdout(&quot;c1&quot;, &quot;12 tracks&quot;)
+    v.model.finish_call(&quot;c1&quot;, w.ToolCallStatus.SUCCEEDED, 155)
+    return v</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentToolInspector&gt;(config(&quot;sample&quot;));
+auto &amp;v = *item;
+v.model().begin_call(&quot;c1&quot;, &quot;playlist&quot;, &quot;music.list&quot;,
+                     nlohmann::json::object(), &quot;trace-1&quot;, 100);
+v.model().append_stdout(&quot;c1&quot;, &quot;12 tracks&quot;);
+v.model().finish_call(&quot;c1&quot;, ToolCallStatus::Succeeded, 155);
+root = std::move(item);</code></pre></div></article>
+<article id="agent-approval" data-section="Agent sessions">
+<div class="description"><small>35 / Agent sessions</small>
+<h2><a href="#agent-approval">agent-approval</a></h2><p>Present a high-risk request through an attached approval registry. The example supplies an origin, operation, target, arguments, trace and timeout. It never performs a write.</p>
+<img src="../assets/widgets/agent-approval.png" alt="agent-approval committed terminal frame">
+<p class="hint"><strong>Try it</strong> Let the request expire before submitting an answer. Recheck request identity and scope before execution. Never treat a highlighted Allow button as a grant.</p>
+<a href="widget-reference.md#agent-approval">Property reference ↗</a></div>
+<div class="code"><div class="switch"><button data-lang="py" aria-pressed="true">Python</button>
+<button data-lang="cpp" aria-pressed="false">C++17</button></div>
+<pre class="py"><code>def agent_approval():
+    v = w.AgentApproval(C(&quot;approval&quot;))
+
+    def request(registry):
+        registry.create(
+            ApprovalRequest(
+                &quot;export&quot;,
+                &quot;filesystem.write&quot;,
+                &quot;save-mix&quot;,
+                &quot;avui://app/demo/view/main/widget/editor&quot;,
+                {&quot;path&quot;: &quot;mix.txt&quot;},
+                ApprovalOrigin(
+                    ApprovalOriginKind.EXTERNAL,
+                    &quot;radio&quot;,
+                    &quot;1.0&quot;,
+                    &quot;stdio&quot;,
+                    &quot;mcp&quot;,
+                    &quot;local-process&quot;,
+                ),
+                ApprovalRisk.HIGH,
+                &quot;mix-1&quot;,
+                &quot;Write a playlist to disk&quot;,
+                timeout_ms=60000,
+            )
+        )
+
+    return v, request</code></pre>
+<pre class="cpp" hidden><code>auto item = std::make_unique&lt;AgentApproval&gt;(config(&quot;sample&quot;));
+after = [&amp;approvals] {
+  using namespace avui::control;
+  ApprovalRequest r;
+  r.identifier = &quot;export&quot;;
+  r.capability = &quot;filesystem.write&quot;;
+  r.operation = &quot;save-mix&quot;;
+  r.target = &quot;avui://app/demo/view/main/widget/editor&quot;;
+  r.arguments = {{&quot;path&quot;, &quot;mix.txt&quot;}};
+  r.origin = {ApprovalOriginKind::External,
+              &quot;radio&quot;,
+              &quot;1.0&quot;,
+              &quot;stdio&quot;,
+              &quot;mcp&quot;,
+              &quot;local-process&quot;};
+  r.risk = ApprovalRisk::High;
+  r.trace_id = &quot;mix-1&quot;;
+  r.consequences = &quot;Write a playlist to disk&quot;;
+  r.timeout_ms = 60000;
+  approvals.create(r);
+};
+root = std::move(item);</code></pre></div></article></main>
+<script>
+const articles=[...document.querySelectorAll('article')],search=document.querySelector('input'),group=document.querySelector('select')
+function filter(){
+ let count=0
+ for(const a of articles){
+   a.hidden=!!((group.value&&group.value!==a.dataset.section)||!a.textContent.toLowerCase().includes(search.value.toLowerCase().trim()))
+   if(!a.hidden)count++
+ }
+ document.querySelector('output').value=count+' / '+articles.length
+}
+search.oninput=group.onchange=filter
+for(const b of document.querySelectorAll('button')) b.onclick=()=>{
+ const block=b.closest('.code')
+ for(const other of block.querySelectorAll('button')) other.setAttribute('aria-pressed',String(other===b))
+ for(const pre of block.querySelectorAll('pre'))pre.hidden=pre.className!==b.dataset.lang
+}
+</script></html>
