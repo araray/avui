@@ -74,6 +74,10 @@ struct HostServerConfig {
   nlohmann::json config_subset = nlohmann::json::object();
   std::string theme_digest;
 
+  // A deployment may restrict the server surface before normal grants and
+  // approval flows run. Absent preserves the full embedded dispatcher.
+  std::optional<std::set<std::string>> allowed_methods;
+
   void validate() const;
 };
 

@@ -159,6 +159,7 @@ add_library(avui_core ${AVUI_LIBRARY_KIND}
     src/control/policy.cpp
     src/control/remembered_policy.cpp
     src/control/operation_catalog.cpp
+    src/control/recording.cpp
     src/control/envelope.cpp
     src/control/runtime_objects.cpp
     src/control/snapshot_service.cpp
@@ -561,6 +562,13 @@ if(AVUI_BUILD_CLI)
         target_compile_definitions(avui_cli PRIVATE AVUI_RUN_HAS_ANSI_VT=0)
     endif()
     avui_set_warnings(avui_cli)
+    if(UNIX AND TARGET avui_terminal)
+        add_executable(avui_host apps/avui_host.cpp)
+        set_target_properties(avui_host PROPERTIES OUTPUT_NAME avui-host)
+        target_include_directories(avui_host PRIVATE backends/ansi_vt/src)
+        target_link_libraries(avui_host PRIVATE avui_config avui_terminal)
+        avui_set_warnings(avui_host)
+    endif()
 endif()
 
 if(AVUI_BUILD_TESTS AND AVUI_BUILD_CLI AND TARGET avui_terminal)
@@ -590,7 +598,6 @@ endif()
 if(AVUI_BUILD_ADAPTERS)
     add_library(avui_adapters ${AVUI_LIBRARY_KIND}
         src/control/adapter_host.cpp
-        src/control/recording.cpp
         src/mcp/protocol.cpp
         src/mcp/projection.cpp
         src/mcp/server.cpp
@@ -782,6 +789,9 @@ if(AVUI_INSTALL)
             LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
             RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
             INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+    endif()
+    if(TARGET avui_host)
+        install(TARGETS avui_host RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
     if(TARGET avui_cli)
         install(TARGETS avui_cli

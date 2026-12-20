@@ -282,6 +282,14 @@ void HostServer::handle_host_op(const IpcFrame &frame) {
     (void)send(make_ipc_error_frame({IpcErrorCode::InvalidPayload, false}));
     return;
   }
+  if (config_.allowed_methods &&
+      config_.allowed_methods->count(envelope.method) == 0) {
+    ++counters_.operations_rejected;
+    send_failure_outcome(envelope, control::ControlErrorCode::CapabilityDenied,
+                         "capability", false,
+                         "method is outside the configured host surface");
+    return;
+  }
   if (outstanding_ids_.size() >= config_.max_outstanding_operations) {
     ++counters_.operations_rejected;
     send_failure_outcome(envelope, control::ControlErrorCode::OperationTimeout,
