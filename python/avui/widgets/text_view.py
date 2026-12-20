@@ -476,6 +476,7 @@ class TextView(DataWidget):
         super().__init__(_view_config(config))
         self._buffer = TextBuffer() if buffer is None else buffer
         self._wrap_cache = TextWrapCache()
+        self._defer_follow = False
 
         host = self.properties
         self._wrap = Property(
@@ -687,10 +688,25 @@ class TextView(DataWidget):
         return self._buffer
 
     def set_text(self, value: str | bytes) -> None:
-        self._buffer.set_text(value)
+        self._write_buffer(value, replace=True)
 
     def append_bytes(self, value: str | bytes) -> None:
-        self._buffer.append_bytes(value)
+        self._write_buffer(value, replace=False)
+
+    def _write_buffer(self, value: str | bytes, *, replace: bool) -> None:
+        # Keep every invalidation but compute the final wrap only once.
+        previous = self._defer_follow
+        revision = self._buffer.revision
+        self._defer_follow = True
+        try:
+            if replace:
+                self._buffer.set_text(value)
+            else:
+                self._buffer.append_bytes(value)
+        finally:
+            self._defer_follow = previous
+        if not previous and self.following and self._buffer.revision != revision:
+            self._scroll_to_bottom()
 
     def finish_stream(self) -> None:
         self._buffer.finish_stream()
@@ -1237,7 +1253,7 @@ class TextView(DataWidget):
         if not self._selection_is_retained():
             self.clear_selection()
         self._search_revision = -1
-        if self.following:
+        if not self._defer_follow and self.following:
             self._scroll_to_bottom()
         self.mark_invalidated(InvalidationClass.MEASURE)
 

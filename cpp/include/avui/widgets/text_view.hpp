@@ -92,8 +92,8 @@ class TextView : public DataWidget {
 
     TextBuffer& buffer() { return *buffer_; }
     const TextBuffer& buffer() const { return *buffer_; }
-    void set_text(std::string_view bytes) { buffer_->set_text(bytes); }
-    void append_bytes(std::string_view bytes) { buffer_->append_bytes(bytes); }
+    void set_text(std::string_view bytes) { write_buffer(bytes, true); }
+    void append_bytes(std::string_view bytes) { write_buffer(bytes, false); }
     void finish_stream() { buffer_->finish_stream(); }
     std::string export_text() const { return buffer_->text(); }
 
@@ -216,6 +216,8 @@ class TextView : public DataWidget {
     void detach_runtime_services();
     void diagnose(std::string message) const;
 
+    void write_buffer(std::string_view bytes, bool replace);
+    bool defer_follow_ = false;
     std::shared_ptr<TextBuffer> buffer_;
     std::uint64_t buffer_observer_ = 0;
     mutable TextWrapCache wrap_cache_;

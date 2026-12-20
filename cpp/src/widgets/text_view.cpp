@@ -870,6 +870,27 @@ nlohmann::json TextView::scroll_anchor() const {
     return {{"lineId", top_line_id_}, {"wrapRow", top_wrap_row_}};
 }
 
+// The decoder may notify once per code point. Still invalidate changed
+// lines immediately, but only wrap the final tail once per write.
+void TextView::write_buffer(std::string_view bytes, bool replace) {
+    const bool previous = std::exchange(defer_follow_, true);
+    const auto revision = buffer_->revision();
+    try {
+        if (replace) {
+            buffer_->set_text(bytes);
+        } else {
+            buffer_->append_bytes(bytes);
+        }
+    } catch (...) {
+        defer_follow_ = previous;
+        throw;
+    }
+    defer_follow_ = previous;
+    if (!previous && following() && buffer_->revision() != revision) {
+        scroll_to_bottom();
+    }
+}
+
 void TextView::note_buffer_change(const TextBufferChange& change) {
     if (change.kind == TextBufferChangeKind::Reset) {
         wrap_cache_.clear();
@@ -895,7 +916,7 @@ void TextView::note_buffer_change(const TextBufferChange& change) {
         prune_line_decorations();
     }
     search_revision_ = std::numeric_limits<std::uint64_t>::max();
-    if (following()) {
+    if (!defer_follow_ && following()) {
         scroll_to_bottom();
     }
     mark_invalidated(InvalidationClass::Measure);

@@ -228,6 +228,25 @@ def test_properties_word_wrap_line_numbers_alignment_and_horizontal_scroll() -> 
     assert view.following
 
 
+def test_bulk_write_follows_once_after_decoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    view = TextView(WidgetConfig("tail"))
+    view.set_follow(True)
+    updates: list[str] = []
+    scroll = view._scroll_to_bottom
+
+    def counted() -> None:
+        updates.append(view.export_text)
+        scroll()
+
+    monkeypatch.setattr(view, "_scroll_to_bottom", counted)
+    view.set_text("ação")
+    view.append_bytes("!" * 5000 + "\nfinal")
+    assert updates == ["ação", "ação" + "!" * 5000 + "\nfinal"]
+    view.set_follow(False)
+    view.append_bytes(" paused")
+    assert len(updates) == 2
+
+
 def test_follow_pauses_on_user_scroll_and_resumes_at_bottom() -> None:
     runtime = harness()
     view = TextView(WidgetConfig("view"))
