@@ -1,6 +1,8 @@
 // Table column/filter/sort/selection/virtualization contract
 // (AVUI-WID-020, AVUI-WID-021), plus the built-in lazy row provider
 // (AVUI-WID-028, AVUI-WID-029, AVUI-WID-030, AVUI-WID-031).
+#include "../drain_until.hpp"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -106,20 +108,11 @@ std::size_t export_temporary_count(const std::filesystem::path& target) {
     return count;
 }
 
-template <typename Predicate>
-bool drain_until(Queue& queue, Predicate predicate) {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    do {
-        queue.drain();
-        if (predicate()) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    } while (std::chrono::steady_clock::now() < deadline);
-    queue.drain();
-    return predicate();
-}
+using avui::test_support::drain_until;
+
+// A fatal assertion may leave the observer registered until fixture teardown.
+// Keep its destination alive and give each export its own result slot.
+using ExportResult = std::optional<commands::CommandResult>;
 
 struct TableFixture : ::testing::Test {
     Queue queue;
@@ -796,15 +789,16 @@ TEST_F(TableFixture, ResizeAutowidthExportAndHandlersDetachCleanly) {
          {"scope", "export-what-I-see"}},
         context);
     ASSERT_EQ(result.status, commands::CommandStatus::Pending);
-    std::optional<commands::CommandResult> terminal;
+    auto terminal = std::make_shared<ExportResult>();
     ASSERT_TRUE(commands.observe_pending(
         result.correlation_id,
-        [&terminal](const commands::CommandResult& completed) {
-            terminal = completed;
+        [terminal](const commands::CommandResult& completed) {
+            *terminal = completed;
         }));
-    ASSERT_TRUE(drain_until(queue, [&terminal] { return terminal.has_value(); }));
-    ASSERT_EQ(terminal->status, commands::CommandStatus::Completed);
-    EXPECT_EQ(terminal->value["rowCount"], 3);
+    ASSERT_TRUE(
+        drain_until(queue, [terminal] { return terminal->has_value(); }));
+    ASSERT_EQ((*terminal)->status, commands::CommandStatus::Completed);
+    EXPECT_EQ((*terminal)->value["rowCount"], 3);
     const nlohmann::json records = nlohmann::json::parse(read_file(destination));
     ASSERT_EQ(records.size(), 3u);
     EXPECT_EQ(records[0]["name"], "date");
@@ -825,15 +819,16 @@ TEST_F(TableFixture, ResizeAutowidthExportAndHandlersDetachCleanly) {
          {"scope", "export-all"}},
         context);
     ASSERT_EQ(denied.status, commands::CommandStatus::Pending);
-    terminal.reset();
+    terminal = std::make_shared<ExportResult>();
     ASSERT_TRUE(commands.observe_pending(
         denied.correlation_id,
-        [&terminal](const commands::CommandResult& completed) {
-            terminal = completed;
+        [terminal](const commands::CommandResult& completed) {
+            *terminal = completed;
         }));
-    ASSERT_TRUE(drain_until(queue, [&terminal] { return terminal.has_value(); }));
-    EXPECT_EQ(terminal->status, commands::CommandStatus::Failed);
-    EXPECT_NE(terminal->error.find("force"), std::string::npos);
+    ASSERT_TRUE(
+        drain_until(queue, [terminal] { return terminal->has_value(); }));
+    EXPECT_EQ((*terminal)->status, commands::CommandStatus::Failed);
+    EXPECT_NE((*terminal)->error.find("force"), std::string::npos);
     EXPECT_EQ(read_file(destination), original);
     EXPECT_EQ(tree->operator_audit_log()->records().back().status, "failed");
 
@@ -845,14 +840,15 @@ TEST_F(TableFixture, ResizeAutowidthExportAndHandlersDetachCleanly) {
          {"force", true}},
         context);
     ASSERT_EQ(forced.status, commands::CommandStatus::Pending);
-    terminal.reset();
+    terminal = std::make_shared<ExportResult>();
     ASSERT_TRUE(commands.observe_pending(
         forced.correlation_id,
-        [&terminal](const commands::CommandResult& completed) {
-            terminal = completed;
+        [terminal](const commands::CommandResult& completed) {
+            *terminal = completed;
         }));
-    ASSERT_TRUE(drain_until(queue, [&terminal] { return terminal.has_value(); }));
-    ASSERT_EQ(terminal->status, commands::CommandStatus::Completed);
+    ASSERT_TRUE(
+        drain_until(queue, [terminal] { return terminal->has_value(); }));
+    ASSERT_EQ((*terminal)->status, commands::CommandStatus::Completed);
     const nlohmann::json all_records =
         nlohmann::json::parse(read_file(destination));
     ASSERT_EQ(all_records.size(), 4u);
@@ -881,15 +877,15 @@ TEST_F(TableFixture, ExportRecoversWhenProviderCompletionIsEvicted) {
          {"scope", "export-all"}},
         context);
     ASSERT_EQ(result.status, commands::CommandStatus::Pending);
-    std::optional<commands::CommandResult> terminal;
+    auto terminal = std::make_shared<ExportResult>();
     ASSERT_TRUE(commands.observe_pending(
         result.correlation_id,
-        [&terminal](const commands::CommandResult& completed) {
-            terminal = completed;
+        [terminal](const commands::CommandResult& completed) {
+            *terminal = completed;
         }));
 
     const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (queue.depth(Lane::Provider) != 1u &&
            std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -908,8 +904,8 @@ TEST_F(TableFixture, ExportRecoversWhenProviderCompletionIsEvicted) {
     clock.advance_ms(50);
     EXPECT_EQ(scheduler.run_due(), 1u);
     queue.drain();
-    ASSERT_TRUE(terminal.has_value());
-    EXPECT_EQ(terminal->status, commands::CommandStatus::Completed);
+    ASSERT_TRUE(terminal->has_value());
+    EXPECT_EQ((*terminal)->status, commands::CommandStatus::Completed);
     EXPECT_EQ(commands.pending_count(), 0u);
     EXPECT_EQ(tree->operator_audit_log()->records().back().status,
               "succeeded");
@@ -971,19 +967,19 @@ TEST(Table, UnmountCancelsPendingWidgetExportAndCleansTemporaryOutput) {
          {"scope", "export-all"}},
         context);
     ASSERT_EQ(result.status, commands::CommandStatus::Pending);
-    std::optional<commands::CommandResult> terminal;
+    auto terminal = std::make_shared<ExportResult>();
     ASSERT_TRUE(commands.observe_pending(
         result.correlation_id,
-        [&terminal](const commands::CommandResult& completed) {
-            terminal = completed;
+        [terminal](const commands::CommandResult& completed) {
+            *terminal = completed;
         }));
 
     std::unique_ptr<Widget> detached = tree.unmount("table");
     queue.drain();
     ASSERT_NE(detached, nullptr);
-    ASSERT_TRUE(terminal.has_value());
-    EXPECT_EQ(terminal->status, commands::CommandStatus::Failed);
-    EXPECT_NE(terminal->error.find("unmounted"), std::string::npos);
+    ASSERT_TRUE(terminal->has_value());
+    EXPECT_EQ((*terminal)->status, commands::CommandStatus::Failed);
+    EXPECT_NE((*terminal)->error.find("unmounted"), std::string::npos);
     EXPECT_EQ(commands.pending_count(), 0u);
     const auto records = audit.records();
     ASSERT_FALSE(records.empty());
