@@ -37,7 +37,9 @@ from avui.widgets import (
     Stack,
     Table,
     TableColumnSpec,
+    TableConditionalStyle,
     TableNulls,
+    TablePredicateOp,
     TableSortDescriptor,
     TableSortDirection,
     TextArea,
@@ -783,6 +785,7 @@ def _apply_special_config(
             consumed.add("filter")
         consumed.update({"columns", "sort"})
         consumed.add("renderers")
+        consumed.add("conditional_styles")
     if isinstance(widget, Menu):
         separators = _array(
             config.get("separators"),
@@ -986,6 +989,41 @@ def _inline_appearance(
             widget.set_instance_style(
                 compile_inline("instance", {"defaults": patch}, "style").defaults
             )
+    if isinstance(widget, Table) and "conditional_styles" in config:
+        base = f"{path}/conditional_styles"
+        items = _array(config["conditional_styles"], widget_id, base, "conditional styles")
+        if len(items) > 256:
+            _fail(widget_id, base, "maximum is 256 rules")
+        columns = {column.key for column in widget.columns}
+        rules = []
+        for index, item in enumerate(items):
+            at = f"{base}/{index}"
+            rule = _object(item, widget_id, at, "conditional style")
+            unknown = set(rule) - {"column", "op", "value", "style"}
+            if unknown:
+                _fail(widget_id, f"{at}/{min(unknown)}", "unknown conditional style member")
+            column = _required_string(rule, "column", widget_id, at)
+            if column not in columns:
+                _fail(widget_id, f"{at}/column", "unknown table column")
+            try:
+                op = TablePredicateOp(_required_string(rule, "op", widget_id, at))
+            except ValueError:
+                _fail(widget_id, f"{at}/op", "unknown table predicate")
+            if op is not TablePredicateOp.IS_NULL and "value" not in rule:
+                _fail(widget_id, f"{at}/value", "predicate requires a value")
+            value = rule.get("value")
+            if op is TablePredicateOp.CONTAINS and not isinstance(value, str):
+                _fail(widget_id, f"{at}/value", "contains requires a string")
+            if op is TablePredicateOp.IS_NULL and value is not None:
+                _fail(widget_id, f"{at}/value", "isnull takes no value")
+            patch = _object(rule.get("style"), widget_id, f"{at}/style", "style")
+            if not patch or set(patch) - {"fg", "bg", "attrs"}:
+                _fail(widget_id, f"{at}/style", "expected fg, bg or attrs")
+            style = compile_inline(
+                "cell", {"defaults": patch}, f"conditional_styles/{index}/style"
+            ).defaults
+            rules.append(TableConditionalStyle(column, op, value, style))
+        widget.set_conditional_styles(rules)
 
 
 def _apply_widget_config(
@@ -1164,10 +1202,11 @@ def _populate_widget_forest(
                 f"registered factory produced type spelling {widget.type_name!r} "
                 f"instead of {registration.type_name!r}",
             )
-        _inline_appearance(widget, config, identifier, object_path, declarations, types, themes)
         _apply_widget_config(
             widget, config, type_name, identifier, object_path, injected
         )
+        # Rules refer to the final column set, including explicit overrides.
+        _inline_appearance(widget, config, identifier, object_path, declarations, types, themes)
         if builder_persistence is not None:
             restored = builder_persistence.get(identifier)
             if restored is not None:

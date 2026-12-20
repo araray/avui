@@ -1570,6 +1570,7 @@ Type-specific keys below; common keys follow the contract above.
 | `row_key` | string | — | minLength: `1` | — | — |
 | `show_counts` | boolean | `false` | — | `read-write` | — |
 | `renderers` | object | `{}` | — | — | — |
+| `conditional_styles` | array | — | maxItems: `256` | — | — |
 | `row_renderer` | string | `""` | — | `read-write` | — |
 | `extra_cells` | enum | `"ignore"` | one of: `ignore`, `surface` | `read-write` | — |
 | `animated_loading` | boolean | `false` | — | `read-write` | — |

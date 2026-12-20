@@ -412,3 +412,46 @@ views:
         config["constraints"] = limits
         with pytest.raises(RuntimeConstructionError, match="constraints"):
             _forest(plan)
+
+
+def test_table_conditions_compile_after_column_overrides(tmp_path: Path) -> None:
+    path = tmp_path / "tide.yaml"
+    path.write_text(
+        """
+schema: avui.app/v1
+application: {name: Tide, id: org.avui.tide, profile: core}
+views:
+  main:
+    children:
+      - type: table
+        id: readings
+        columns: [{key: tide, header: Tide}]
+        conditional_styles:
+          - {column: tide, op: ge, value: 80, style: {fg: {n: 9}, attrs: [bold]}}
+          - {column: tide, op: isnull, style: {attrs: [italic]}}
+""",
+        encoding="utf-8",
+    )
+    plan = _plan(path)
+    _, forest = _forest(plan)
+    table = forest.find("readings")
+    assert isinstance(table, Table)
+    assert table.inspect()["table"]["conditional_style_rules"] == 2
+    rule = next(
+        row["config"]["conditional_styles"][0]
+        for row in plan.value["widgets"]
+        if row["id"] == "readings"
+    )
+    original = rule.copy()
+    for key, value, message in (
+        ("column", "wind", "unknown table column"),
+        ("op", "eval", "unknown table predicate"),
+        ("op", "contains", "contains requires a string"),
+        ("style", {}, "expected fg, bg or attrs"),
+        ("script", "run", "unknown conditional style member"),
+    ):
+        rule.clear()
+        rule.update(original)
+        rule[key] = value
+        with pytest.raises(RuntimeConstructionError, match=message):
+            _forest(plan)

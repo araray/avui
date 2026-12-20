@@ -740,6 +740,7 @@ def builtin_widget_config_schemas() -> Mapping[str, Mapping[str, Any]]:
                 "row_key": _nonempty_string(),
                 "show_counts": _bindable(_boolean(False)),
                 "renderers": _defaulted({"type": "object"}, {}),
+                "conditional_styles": {"type": "array", "maxItems": 256},
                 "row_renderer": _bindable(_defaulted(_string(), "")),
                 "extra_cells": _bindable(_enum(["ignore", "surface"], "ignore")),
             },
