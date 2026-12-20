@@ -352,11 +352,20 @@ async def test_shutdown_does_not_restart_an_elapsed_cancellation_grace() -> None
 async def _collect_records(
     app: Application, records: list[WorkerLifecycleRecord], expected: int
 ) -> None:
-    for _ in range(400):
-        if len(records) >= expected:
-            break
-        await asyncio.sleep(0.001)
+    async with asyncio.timeout(3):
+        while len(records) < expected:
+            await asyncio.sleep(0.001)
     assert len(records) == expected
+
+
+async def _wait_for_running(
+    app: Application, started: Event, records: list[WorkerLifecycleRecord]
+) -> None:
+    # Worker entry and the writer's posted RUNNING transition are separate
+    # observations. Cancellation before the second can legitimately skip it.
+    assert await asyncio.to_thread(started.wait, 3)
+    await _collect_records(app, records, 2)
+    assert records[1].new_state is WorkerState.RUNNING
 
 
 # Covers AVUI-RUN-049: lifecycle transitions arrive as structured
@@ -387,11 +396,7 @@ async def test_start_blocking_handle_round_trips_value_and_lifecycle() -> None:
     assert handle.name == "add-worker"
     assert handle.group == "math"
     assert not handle.done
-    for _ in range(100):
-        if started.is_set():
-            break
-        await asyncio.sleep(0.001)
-    assert started.is_set()
+    await _wait_for_running(app, started, records)
     assert handle.state is WorkerState.RUNNING
     assert app.workers.live_worker_count == 1
     census = app.workers.worker_census()
@@ -434,10 +439,7 @@ async def test_handle_failure_and_late_discard_are_terminal() -> None:
         raise ValueError("handle failure")
 
     handle = await app.workers.start_blocking(fail_late, name="failing")
-    for _ in range(100):
-        if started.is_set():
-            break
-        await asyncio.sleep(0.001)
+    await _wait_for_running(app, started, records)
     handle.cancel()
     assert not handle.cancel(), "second cancel of a claimed call is a no-op"
     with pytest.raises(asyncio.CancelledError):
@@ -481,10 +483,7 @@ async def test_handle_cancel_after_grace_decays_to_abandoned() -> None:
     handle = await app.workers.start_blocking(
         never_cooperates, name="stubborn", group="grace"
     )
-    for _ in range(100):
-        if started.is_set():
-            break
-        await asyncio.sleep(0.001)
+    await _wait_for_running(app, started, records)
     assert handle.cancel() is True
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(handle, timeout=2)
