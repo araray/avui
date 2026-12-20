@@ -583,6 +583,7 @@ void apply_special_config(Widget& widget, const json& config,
         }
         consumed.insert({"columns", "sort"});
         consumed.insert("renderers");
+        consumed.insert("conditional_styles");
     }
     if (auto* menu = dynamic_cast<widgets::Menu*>(&widget)) {
         std::vector<json> separators;
@@ -842,6 +843,69 @@ void configure_appearance(Widget& widget, const json& config, const json& plan,
             widget.set_instance_style(compile("instance", {{"defaults", patch}}, "style").defaults);
         }
     }
+    auto* table = dynamic_cast<widgets::Table*>(&widget);
+    if (table == nullptr || !config.contains("conditional_styles")) {
+        return;
+    }
+    const auto base = child_path(path, "conditional_styles");
+    const auto& items = config.at("conditional_styles");
+    if (!items.is_array() || items.size() > 256) {
+        fail(id, base, "expected an array of at most 256 rules");
+    }
+    using Op = widgets::TablePredicateOp;
+    static const std::map<std::string, Op> ops = {
+        {"eq", Op::Equal}, {"ne", Op::NotEqual}, {"lt", Op::Less},
+        {"le", Op::LessEqual}, {"gt", Op::Greater}, {"ge", Op::GreaterEqual},
+        {"contains", Op::Contains}, {"isnull", Op::IsNull}};
+    std::set<std::string> columns;
+    for (const auto& column : table->columns()) {
+        columns.insert(column.key);
+    }
+    std::vector<widgets::TableConditionalStyle> rules;
+    for (std::size_t index = 0; index < items.size(); ++index) {
+        const auto& item = items[index];
+        const auto at = child_path(base, std::to_string(index));
+        if (!item.is_object()) {
+            fail(id, at, "conditional style must be an object");
+        }
+        for (auto it = item.begin(); it != item.end(); ++it) {
+            if (it.key() != "column" && it.key() != "op" &&
+                it.key() != "value" && it.key() != "style") {
+                fail(id, child_path(at, it.key()), "unknown conditional style member");
+            }
+        }
+        const auto column = required_string(item, "column", id, at);
+        if (!columns.count(column)) {
+            fail(id, at + "/column", "unknown table column");
+        }
+        const auto op = ops.find(required_string(item, "op", id, at));
+        if (op == ops.end()) {
+            fail(id, at + "/op", "unknown table predicate");
+        }
+        if (op->second != Op::IsNull && !item.contains("value")) {
+            fail(id, at + "/value", "predicate requires a value");
+        }
+        const auto value = item.value("value", json(nullptr));
+        if (op->second == Op::Contains && !value.is_string()) {
+            fail(id, at + "/value", "contains requires a string");
+        }
+        if (op->second == Op::IsNull && !value.is_null()) {
+            fail(id, at + "/value", "isnull takes no value");
+        }
+        const auto patch = item.find("style");
+        if (patch == item.end() || !patch->is_object() || patch->empty()) {
+            fail(id, at + "/style", "expected fg, bg or attrs");
+        }
+        for (auto it = patch->begin(); it != patch->end(); ++it) {
+            if (it.key() != "fg" && it.key() != "bg" && it.key() != "attrs") {
+                fail(id, at + "/style", "expected fg, bg or attrs");
+            }
+        }
+        const auto member = "conditional_styles/" + std::to_string(index) + "/style";
+        rules.push_back({column, op->second, value,
+                         compile("cell", {{"defaults", *patch}}, member).defaults});
+    }
+    table->set_conditional_styles(std::move(rules));
 }
 
 
@@ -1293,10 +1357,11 @@ RuntimeWidgetForest instantiate_widget_forest(const ConstructionPlan& plan,
                      registration->type_name + "'");
         }
         try {
-            configure_appearance(*widget, *config_value, plan.value, id, object_path,
-                                 types, themes);
             apply_widget_config(*widget, *config_value, type, id, object_path,
                                 injected_model);
+            // Rules refer to the final column set, including explicit overrides.
+            configure_appearance(*widget, *config_value, plan.value, id, object_path,
+                                 types, themes);
             if (services.builder_persistence != nullptr) {
                 const auto restored = services.builder_persistence->find(id);
                 if (restored != services.builder_persistence->end()) {

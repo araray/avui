@@ -393,6 +393,9 @@ views:
         id: rows
         columns:
           - {key: name, header: Name, width: cells(12), min_width: 3}
+        conditional_styles:
+          - {column: name, op: contains, value: porto, style: {fg: {n: 3}}}
+          - {column: name, op: isnull, style: {attrs: [bold]}}
         sort:
           - {column: name, direction: desc, nulls: first}
       - {type: scroll-view, id: viewport, scroll_x: true, scroll_y: false, offset_x: 4, offset_y: 0}
@@ -415,6 +418,7 @@ views:
     ASSERT_EQ(table->columns().size(), 1u);
     EXPECT_EQ(table->columns()[0].key, "name");
     EXPECT_EQ(table->columns()[0].width, layout::Length::cells(12));
+    EXPECT_EQ(table->inspect()["table"]["conditional_style_rules"], 2);
     EXPECT_EQ(table->capture_persistence_field("columns"),
               nlohmann::json({{"name", 17}}));
     ASSERT_EQ(table->sorting().size(), 1u);

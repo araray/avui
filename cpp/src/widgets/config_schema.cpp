@@ -582,6 +582,7 @@ json table_schema() {
          {"row_key", nonempty_string()},
          {"show_counts", bindable(boolean_rule(false))},
          {"renderers", defaulted({{"type", "object"}}, json::object())},
+         {"conditional_styles", {{"type", "array"}, {"maxItems", 256}}},
          {"row_renderer", bindable(defaulted(string_rule(), ""))},
          {"extra_cells",
           bindable(enum_rule({"ignore", "surface"}, "ignore"))}});
