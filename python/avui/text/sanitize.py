@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum
 
@@ -11,6 +12,9 @@ from .width import code_point_width
 
 _ESCAPE = 0x1B
 _BELL = 0x07
+# LF passes through. All other C0 and C1 controls, DEL, and lone surrogates
+# need the sanitizer, including tabs whose expansion depends on the column.
+_NEEDS_SANITIZING = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
 
 
 class ControlPolicy(str, Enum):
@@ -102,6 +106,9 @@ def _control_text(codepoint: int, options: SanitizeOptions) -> tuple[str, int]:
 
 def sanitize(value: str | bytes, options: SanitizeOptions | None = None) -> str:
     """Return display-safe text with terminal control sequences removed."""
+
+    if type(value) is str and _NEEDS_SANITIZING.search(value) is None:
+        return value
 
     selected = options or SanitizeOptions()
     tab_width = selected.tab_width or 1

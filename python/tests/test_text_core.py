@@ -95,6 +95,12 @@ def test_sanitize_ascii_preserves_text_and_still_processes_controls(convert) -> 
     assert sanitize(convert("a\t\x1b[31mb\x1b[0m\r\nc\x7f"), options) == "a   b\nc"
 
 
+def test_sanitize_mixed_unicode_preserves_layout_and_removes_controls() -> None:
+    text = "Review — e\u0301 👨‍👩‍👧‍👦\n次の行"
+    assert sanitize(text) == text
+    assert sanitize("你\t\x1b[31me\u0301\x1b[0m\r\n😀\x9f\ud800") == "你      e\u0301\n😀\ufffd\ufffd"
+
+
 def _grapheme_break_case(line: str) -> tuple[str, list[int]] | None:
     body = line.split("#", 1)[0].strip()
     if not body:
