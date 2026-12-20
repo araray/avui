@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(avui_manual LANGUAGES CXX)
+find_package(AVUI CONFIG REQUIRED COMPONENTS core)
+add_executable(writer main.cpp)
+target_compile_features(writer PRIVATE cxx_std_17)
+target_link_libraries(writer PRIVATE AVUI::core)

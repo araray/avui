@@ -1,67 +1,120 @@
-# Embedding AVUI/C++
+# Embed AVUI in a C++17 host
 
-How to embed the AVUI/C++ runtime in a host application: construct the
-application, own a backend, drive frames, and restore the terminal. Every
-symbol below is in the checked API reference (`docs/reference/api-cpp.md`)
-and the examples under `examples/` run against this exact surface.
+[![Configure a consumer, acquire one session, drive the writer and release](../assets/diagrams/cpp.svg)](../assets/diagrams/cpp.png)
 
-## Linking
+Start with the part of the host that already owns the clock and the event loop.
+There are three useful entry points, each with a different owner.
+
+| The host has… | Open this working program | What AVUI does |
+|---|---|---|
+| A buffer of cells ready to draw | [One transaction](../../examples/cpp/headless_backend.cpp) | Commit styled runs to an in-memory terminal |
+| A validated document and a backend | [Declarative host](../../examples/cpp/declarative_host.cpp) | Construct the widget tree, activate services and drive a cycle |
+| A scheduler and threads that produce updates | [Writer handoff](../demos/native/main.cpp) | Bind a writer, admit cross-thread work and retire a session |
+
+## Build and verify the installation boundary
+
+From the checkout, build the examples and install an isolated prefix.
+These commands assume a single-configuration generator and the dependencies
+listed in [Getting started](getting-started.md). Use a fresh build directory
+when switching from static to shared libraries.
 
 ```sh
-cmake -S . -B build && cmake --build build -j4
+cmake -S . -B build -DAVUI_BUILD_EXAMPLES=ON
+cmake --build build --parallel 2
+build/cpp/avui-example-headless
+build/cpp/avui-example-declarative-host
+cmake --install build --prefix "$PWD/build/prefix"
+cmake -S docs/demos/native -B build/writer -DCMAKE_PREFIX_PATH="$PWD/build/prefix"
+cmake --build build/writer
+build/writer/writer
 ```
 
-The default build produces `avui_core`, `avui_config`, `avui_terminal`
-static archives plus the `avui-run` CLI. Link `AVUI::core` (CMake export
-namespace; see ADR-0005 for the frozen names) and set
-`AVUI_BUILD_ADAPTERS=ON` when you need the MCP/AHP adapter library —
-minimal builds contain no adapter code and their capability profiles say
-so truthfully.
+The last command prints `Delivered on the UI writer`. This consumer uses
+[find_package and a single imported target](../demos/native/CMakeLists.txt).
+Compiling it separately catches a missing installed header or transitive
+dependency that an in-tree include path could conceal. To diagnose a wrong
+installation, check `AVUI_DIR` in the consumer's CMake cache before adding
+include paths manually.
 
-## The application object
+## Choose your libraries
 
-`avui::Application` (or the facade in `avui/app.hpp` for the Python-parity
-embedding surface) owns the single writer rule: all live UI mutation
-happens on the application writer thread; off-thread work returns through
-the bounded application queue.
+Read the [target definitions](../../cpp/CMakeLists.txt) alongside this table.
+Targets in an installed prefix depend on which components were built.
+
+| Target | Responsibility | Switch |
+|---|---|---|
+| `AVUI::core` | Runtime, rendering, headless backend, widgets and data | Base library |
+| `AVUI::render` | Rendering interface linked to core | Base build |
+| `AVUI::config` | Parsing, validation and declarative hosting | `AVUI_BUILD_CONFIG` |
+| `AVUI::terminal` | Direct ANSI/VT terminal backend | `AVUI_BUILD_ANSI_VT` |
+| `AVUI::backend_ncurses` | Independent ncurses implementation | `AVUI_BACKEND_NCURSES`, off by default |
+| `AVUI::adapters` | MCP and AHP adapters | `AVUI_BUILD_ADAPTERS`, off by default |
+| `AVUI::c` | C facade for foreign callers | [ABI manual](abi-bindings.md) |
+
+The CLI build target is `avui_cli`. Its output is `avui-run`. Keep the
+package version, generated headers and compiled libraries together when
+moving an installation. Check the [C++ index](../reference/api-cpp.md) for
+the defining header and stability of a name.
+
+## Follow one post across a thread boundary
+
+The [complete consumer](../demos/native/main.cpp) constructs an
+[avui::Runtime](../../cpp/include/avui/runtime/embedding.hpp), an in-memory
+screen and finally a [TerminalSession](../../cpp/include/avui/runtime/terminal_session.hpp).
+Destruction happens in reverse order. `external_backend` borrows the screen,
+so that order keeps it alive through the last release.
 
 ```cpp
-#include <avui/app.hpp>
-
-avui::Application app{"my-host", /*clock=*/nullptr};
-app.set_root(std::make_shared<MyRoot>());
-app.stop(0, "done");
-return app.run();
+auto result = avui::PostResult::Rejected;
+std::thread producer([&] {
+    result = runtime.post_to_ui([&] { received = runtime.is_writer_thread(); });
+});
+producer.join();
 ```
 
-- Construction is inert: no terminal is acquired, no threads start.
-- `stop(exit_code, reason)` requests shutdown from any thread; `run()`
-  drives the loop on the calling thread and returns the exit code.
-- `run_until_stopped()` is the awaitable form for hosts that already own
-  an event loop.
+The join makes reading `result` safe. It says nothing about `received`.
+The queue can accept the function while the writer is still blocked in
+`join()`. The next `run_loop_once()` drains work on the acquiring thread.
+Only then does the example inspect `received`. The captured variables stay
+alive until the session closes. For a long-lived producer, carry owned data
+and a destination identity that can be checked again at delivery.
 
-## Backends and TerminalSession
+- Use `run_loop()` when AVUI can own the calling thread until shutdown.
+  Calling it again from an event handler is a nested-loop error.
+- Use `run_loop_once()` when the host schedules turns. Bound the idle wait
+  through the session configuration and give both systems time to progress.
+- `post_to_ui` returns a `PostResult`. Count rejections and decide whether
+  newer state supersedes older work before supplying a coalescing key.
+- `spawn_worker` runs blocking work on a bounded executor. A supplied executor
+  stays host-owned. Cancellation suppresses completion delivery and cannot
+  interrupt arbitrary code already running. Keep finite timeouts in the work.
+- Call `request_shutdown`, allow the loop to process the request, then release.
+  The session destructor is the last line of defense if a call throws.
 
-- `HeadlessBackend` renders frames in memory for tests and CI: begin a
-  transaction, write runs, commit, read `plain_text()` — exactly the
-  pattern in `examples/cpp/headless_backend.cpp`.
-- The interactive terminal backends (POSIX/ANSI-VT, Windows VT, legacy
-  console, ConPTY) are acquired through the terminal session objects in
-  `avui/backend/`; `RuntimeSession` owns mode changes and restores the
-  original streams even when startup fails partway.
-- Degraded environments degrade along the fixed ladder
-  (truecolor → 256 → 16 → 8 → mono); `TERM=dumb` refuses interactive
-  mode with a typed error and render-once still works.
+[![How cancellation and release lead to terminal restoration](../assets/diagrams/session.svg)](../assets/diagrams/session.png)
 
-## Options and targets
+Reacquiring after termination can replace the application inside the same
+runtime. Its ID and injected clock survive. A reference from `application()`
+belongs to the writer and the current lifetime. During replacement, foreign
+calls can see `runtime.rebirth_in_progress`. Re-resolve the intended target
+after acquisition and retry only work that is still appropriate. The
+[implementation](../../cpp/src/runtime/embedding.cpp) also accounts for worker
+results dropped during this interval.
 
-CMake options: `AVUI_BUILD_TESTS`, `AVUI_BUILD_EXAMPLES`,
-`AVUI_BUILD_ANSI_VT` (disabling removes only interactive terminal
-acquisition), `AVUI_BUILD_ADAPTERS`. The C ABI target `avui_c` builds the
-stable facade for FFI consumers; see the ABI guide for ownership rules.
+## Inspect the pixels separately from the loop
 
-## What to read next
+The headless example initializes the backend, begins a transaction, writes
+three runs using absolute coordinates, sets a title and checks `commit()`.
+Look at `plain_text()` for the words and at `styled_runs()` for attributes.
+A failed commit means a frame needs repair. Advancing a playback cursor on
+that path would skip content. The example splits ASCII by byte. For Unicode
+input use the [grapheme](../../cpp/include/avui/text/grapheme.hpp) and
+[width](../../cpp/include/avui/text/width.hpp) APIs before constructing cells.
 
-- `docs/reference/api-cpp.md` — the generated, drift-checked reference
-- `examples/reference/*/cpp/` — complete embedding consumers
-- `docs/guides/portability.md` — the degradation matrix
+The declarative example goes one level higher. It checks the plan, moves it
+into `DeclarativeRuntimeHost`, borrows the backend and virtual clock, calls
+`start()` and `run_cycle()`, requests shutdown, and runs another cycle.
+A single turn is sufficient for this particular static fixture. For a live
+provider, advance until the intended data predicate holds or a deadline
+expires. See the [native runtime tests](../../cpp/tests/config/test_config_runtime_host.cpp)
+for examples of completion, restore and timeout boundaries.
