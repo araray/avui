@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1470" height="280" viewBox="0 0 1470 280" role="img">
+<title>AVUI · reverse</title>
+<desc>AVUI · reverse</desc>
+<g transform="translate(0 0) scale(10)">
+<g transform="translate(0 0) scale(1)">
+<path fill="#FFF6E7" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#FFF6E7" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#FFF6E7" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#FFF6E7" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<rect x="141" y="21" width="6" height="7" fill="#FFF6E7"/>
+</g>
+
+</svg>

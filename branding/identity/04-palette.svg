@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" role="img">
+<title>AVUI · Trama   /   Sunset in six inks</title>
+<desc>AVUI · Trama   /   Sunset in six inks</desc>
+<rect x="0" y="0" width="1600" height="1000" fill="#FFF6E7"/><g transform="translate(72 52) scale(1.16)">
+<g transform="translate(0 0) scale(1)">
+<path fill="#101529" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#101529" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#101529" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#101529" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<rect x="141" y="21" width="6" height="7" fill="#101529"/>
+</g>
+<text x="283" y="77" font-family="JetBrains Mono" font-size="20" font-weight="700" fill="#A52C1A" text-anchor="start" >TRAMA    /    VISUAL IDENTITY</text>
+<text x="1528" y="77" font-family="JetBrains Mono" font-size="20" font-weight="700" fill="#A52C1A" text-anchor="end" >04   /   06</text>
+<rect x="72" y="111" width="1456" height="2" fill="#101529"/><text x="72" y="206" font-family="Lato" font-size="77" font-weight="900" fill="#101529" text-anchor="start" >Sunset in six inks</text>
+<text x="74" y="252" font-family="Lato" font-size="26" font-weight="400" fill="#101529" text-anchor="start" >Keep body copy on quiet backgrounds. Pair every state color with text or a symbol.</text>
+<g transform="translate(72 303) scale(1)">
+<rect x="0" y="0" width="234" height="240" fill="#101529"/><text x="0" y="287" font-family="JetBrains Mono" font-size="20" font-weight="700" fill="#101529" text-anchor="start" >INK</text>
+<text x="0" y="320" font-family="JetBrains Mono" font-size="21" font-weight="600" fill="#101529" text-anchor="start" >#101529</text>
+<text x="0" y="364" font-family="Lato" font-size="23" font-weight="400" fill="#101529" text-anchor="start" >Canvas and type</text>
+
+</g>
+<g transform="translate(316 303) scale(1)">
+<rect x="0" y="0" width="234" height="240" fill="#FFE4B3"/><text x="0" y="287" font-family="JetBrains Mono" font-size="20" font-weight="700" fill="#101529" text-anchor="start" >WOOL</text>
+<text x="0" y="320" font-family="JetBrains Mono" font-size="21" font-weight="600" fill="#101529" text-anchor="start" >#FFE4B3</text>
+<text x="0" y="364" font-family="Lato" font-size="23" font-weight="400" fill="#101529" text-anchor="start" >Letters on ink</text>
+
+</g>
+<g transform="translate(560 303) scale(1)">
+<rect x="0" y="0" width="234" height="240" fill="#D7371D"/><text x="0" y="287" font-family="JetBrains Mono" font-size="20" font-weight="700" fill="#101529" text-anchor="start" >SCARF</text>
+<text x="0" y="320" font-family="JetBrains Mono" font-size="21" font-weight="600" fill="#101529" text-anchor="start" >#D7371D</text>
+<text x="0" y="364" font-family="Lato" font-size="23" font-weight="400" fill="#101529" text-anchor="start" >Alert accent</text>
+
+</g>
+<g transform="translate(804 303) scale(1)">
+<rect x="0" y="0" width="234" height="240" fill="#F57218"/><text x="0" y="287" font-family="JetBrains Mono" font-size="20" font-weight="700" fill="#101529" text-anchor="start" >SUNSET</text>
+<text x="0" y="320" font-family="JetBrains Mono" font-size="21" font-weight="600" fill="#101529" text-anchor="start" >#F57218</text>
+<text x="0" y="364" font-family="Lato" font-size="23" font-weight="400" fill="#101529" text-anchor="start" >Lower step</text>
+
+</g>
+<g transform="translate(1048 303) scale(1)">
+<rect x="0" y="0" width="234" height="240" fill="#FFAF27"/><text x="0" y="287" font-family="JetBrains Mono" font-size="20" font-weight="700" fill="#101529" text-anchor="start" >CURSOR</text>
+<text x="0" y="320" font-family="JetBrains Mono" font-size="21" font-weight="600" fill="#101529" text-anchor="start" >#FFAF27</text>
+<text x="0" y="364" font-family="Lato" font-size="23" font-weight="400" fill="#101529" text-anchor="start" >Active position</text>
+
+</g>
+<g transform="translate(1292 303) scale(1)">
+<rect x="0" y="0" width="234" height="240" fill="#2457A1"/><text x="0" y="287" font-family="JetBrains Mono" font-size="20" font-weight="700" fill="#101529" text-anchor="start" >RIDGE</text>
+<text x="0" y="320" font-family="JetBrains Mono" font-size="21" font-weight="600" fill="#101529" text-anchor="start" >#2457A1</text>
+<text x="0" y="364" font-family="Lato" font-size="23" font-weight="400" fill="#101529" text-anchor="start" >Charts and links</text>
+
+</g>
+<rect x="72" y="709" width="1456" height="2" fill="#101529"/><text x="72" y="761" font-family="JetBrains Mono" font-size="20" font-weight="700" fill="#A52C1A" text-anchor="start" >TEXT PAIRS    /    sRGB CONTRAST</text>
+<rect x="72" y="792" width="472" height="94" fill="#101529"/><text x="98" y="850" font-family="JetBrains Mono" font-size="23" font-weight="600" fill="#FFE4B3" text-anchor="start" >Wool on ink   14.6:1</text>
+<rect x="562" y="792" width="472" height="94" fill="#101529"/><text x="588" y="850" font-family="JetBrains Mono" font-size="23" font-weight="600" fill="#FFAF27" text-anchor="start" >Cursor on ink   9.8:1</text>
+<rect x="1052" y="792" width="472" height="94" fill="#2457A1"/><text x="1078" y="850" font-family="JetBrains Mono" font-size="23" font-weight="600" fill="#FFF6E7" text-anchor="start" >Cream on ridge   6.6:1</text>
+<rect x="72" y="930" width="1456" height="2" fill="#101529"/><text x="72" y="969" font-family="JetBrains Mono" font-size="18" font-weight="600" fill="#101529" text-anchor="start" >AVUI    /    TERMINAL USER INTERFACES</text>
+<text x="1528" y="969" font-family="JetBrains Mono" font-size="18" font-weight="500" fill="#101529" text-anchor="end" >PORTO ALEGRE    ·    RIO GRANDE DO SUL</text>
+
+</svg>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 0 500 500" role="img">
+<title>AVUI · A and block cursor</title>
+<desc>AVUI · A and block cursor</desc>
+<g transform="translate(0 0) scale(10)">
+<rect x="0" y="0" width="50" height="50" fill="#101529"/><g transform="translate(4 8) scale(1)">
+<path fill="#F57218" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+
+</g>
+<g transform="translate(4 6) scale(1)">
+<path fill="#D7371D" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+
+</g>
+<g transform="translate(4 3) scale(1)">
+<path fill="#FFE4B3" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+
+</g>
+<rect x="36" y="36" width="8" height="8" fill="#FFAF27"/>
+</g>
+
+</svg>
