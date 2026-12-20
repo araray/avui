@@ -243,7 +243,7 @@ int main(int argc, char **argv) try {
       break;
     if (screen->wait_for_event(150)) {
       auto e = screen->poll_event();
-      if (e && e->type == "terminal.resize")
+      if (e && e->type == "view.resized")
         previous.clear();
       if (e && (e->type == "input.text" || e->type == "input.key.pressed") &&
           !state.handle(

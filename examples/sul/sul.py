@@ -172,7 +172,7 @@ def play(player, live):
                 return
             if screen.wait_for_event(150):
                 event = screen.poll_event()
-                if event and event.type == "terminal.resize":
+                if event and event.type == "view.resized":
                     previous = None
                 if event and event.type in ("input.text", "input.key.pressed"):
                     if not player.handle(

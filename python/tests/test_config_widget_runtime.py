@@ -129,6 +129,7 @@ def test_constructs_every_checked_in_declarative_example() -> None:
         "git_activity.yaml": 13,
         "hello.yaml": 4,
         "live_stream.yaml": 14,
+        "morning_briefing.yaml": 21,
         "process_monitor.yaml": 11,
         "user_accounts.yaml": 11,
     }
