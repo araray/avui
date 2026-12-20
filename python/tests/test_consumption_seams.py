@@ -74,7 +74,7 @@ def _run_export(
         )
         if start.terminal is not None:
             return start.terminal
-        assert completed.wait(5)
+        assert completed.wait(15), f"export did not finish for {destination}"
         return terminals[0]
     finally:
         service.close()

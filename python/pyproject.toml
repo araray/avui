@@ -55,7 +55,7 @@ devtools = []
 compat = []
 dev = [
     "pytest>=8",
-    "pytest-asyncio>=0.23",
+    "pytest-asyncio>=0.24",
     "ruff>=0.6",
     "mypy>=1.10",
     "types-jsonschema>=4.20",
@@ -78,6 +78,7 @@ include = ["avui*"]
 "avui.testing.soak" = ["schema.json"]
 
 [tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [tool.ruff]

@@ -3038,6 +3038,30 @@ class DeclarativeRuntimeHost:
             )
         )
 
+        # The keymap supplies shadowable Tab and Shift+Tab defaults.
+        def traversal(
+            move: Callable[[str], bool], reason: str
+        ) -> Callable[[CommandContext], CommandResult]:
+            def handler(_context: CommandContext) -> CommandResult:
+                if move(reason):
+                    return CommandResult.completed()
+                return CommandResult.failed("no focusable peer")
+
+            return handler
+
+        for identifier, title, move in (
+            ("focus.next", "Focus the next widget", self.focus.focus_next),
+            ("focus.previous", "Focus the previous widget", self.focus.focus_previous),
+        ):
+            if not self.commands.is_registered(identifier):
+                if not self.commands.register_command(identifier, title):
+                    _fail("/runtime/commands", f"cannot register {identifier!r}")
+            self._application_command_handlers.append(
+                self.commands.add_handler(
+                    identifier, HandlerTier.APPLICATION, "", None, traversal(move, identifier)
+                )
+            )
+
         for identifier, title in (
             ("app.diagnostics_dump", "Dump diagnostics"),
             ("app.force_quit_confirmation", "Force quit"),

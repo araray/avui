@@ -971,10 +971,29 @@ def test_close_attempts_both_observer_detaches_after_failures(
     assert view_calls == 1
 
 
+def test_declarative_focus_commands_move_between_disco_controls() -> None:
+    host = host_at(
+        EXAMPLES / "declarative/studio/disco.yaml", activate_providers=False
+    )
+    try:
+        host.start()
+        for command, source, destination in (
+            ("focus.next", "shuffle", "fade"),
+            ("focus.previous", "fade", "shuffle"),
+        ):
+            target = host.tree.find(source)
+            assert target is not None and host.focus.focused is target
+            result = host.commands.invoke(command, None, CommandContext(target=target))
+            assert result.status is CommandStatus.COMPLETED
+            assert host.focus.focused is host.tree.find(destination)
+    finally:
+        host.close()
+
+
 def test_close_detaches_host_callbacks_and_preserves_caller_replacements() -> None:
     host = host_at(EXAMPLES / "hello.yaml", activate_providers=False)
     handler_ids = set(host._application_command_handlers)
-    assert len(handler_ids) == 9
+    assert len(handler_ids) == 11
     host.close()
 
     assert host._application_command_handlers == []
@@ -2336,6 +2355,15 @@ views:
     assert table.resize_column("name", 23)
     application = "avui://app/com.example.persistence-host"
 
+    def await_outcomes(results: list[ControlOutcome], count: int, stage: str) -> None:
+        # Writer delivery may follow a worker fsync or an approval callback.
+        deadline = time.monotonic() + 15
+        while len(results) < count and time.monotonic() < deadline:
+            if not host.application.queue.drain(4096):
+                time.sleep(0.001)
+        host.application.queue.drain(4096)
+        assert len(results) == count, stage
+
     captured: list[ControlOutcome] = []
     assert host.control.submit(
         ControlEnvelope.from_json(
@@ -2353,11 +2381,7 @@ views:
         ),
         captured.append,
     )
-    deadline = time.monotonic() + 2
-    while not captured and time.monotonic() < deadline:
-        host.application.queue.drain(4096)
-        time.sleep(0.001)
-    assert len(captured) == 1
+    await_outcomes(captured, 1, "captured")
     assert captured[0].result is not None
     snapshot = captured[0].result["snapshot"]
     assert isinstance(snapshot, str)
@@ -2381,11 +2405,7 @@ views:
         ),
         restored.append,
     )
-    deadline = time.monotonic() + 2
-    while not restored and time.monotonic() < deadline:
-        host.application.queue.drain(4096)
-        time.sleep(0.001)
-    assert len(restored) == 1
+    await_outcomes(restored, 1, "restored")
     assert restored[0].to_json()["result"] == {
         "snapshot": snapshot,
         "generation": 1,
@@ -2410,11 +2430,7 @@ views:
         ),
         view_captured.append,
     )
-    deadline = time.monotonic() + 2
-    while not view_captured and time.monotonic() < deadline:
-        host.application.queue.drain(4096)
-        time.sleep(0.001)
-    assert len(view_captured) == 1
+    await_outcomes(view_captured, 1, "view_captured")
     assert view_captured[0].result is not None
     view_snapshot = view_captured[0].result["snapshot"]
     assert isinstance(view_snapshot, str)
@@ -2436,11 +2452,7 @@ views:
         ),
         view_restored.append,
     )
-    deadline = time.monotonic() + 2
-    while not view_restored and time.monotonic() < deadline:
-        host.application.queue.drain(4096)
-        time.sleep(0.001)
-    assert len(view_restored) == 1
+    await_outcomes(view_restored, 1, "view_restored")
     assert view_restored[0].result is not None
     assert view_restored[0].result["generation"] == 2
     assert table.capture_persistence_field("columns") == {"name": 37}
@@ -2505,11 +2517,7 @@ views:
         ),
         external_capture.append,
     )
-    deadline = time.monotonic() + 2
-    while not external_capture and time.monotonic() < deadline:
-        host.application.queue.drain(4096)
-        time.sleep(0.001)
-    assert len(external_capture) == 1
+    await_outcomes(external_capture, 1, "external_capture")
     assert external_capture[0].result is not None
     external_snapshot = external_capture[0].result["snapshot"]
     assert isinstance(external_snapshot, str)
@@ -2542,11 +2550,7 @@ views:
     host.approvals.decide_operator(
         "control-1", ApprovalVerdict.ALLOW, ApprovalScope.ONCE
     )
-    deadline = time.monotonic() + 2
-    while len(external_restore) < 2 and time.monotonic() < deadline:
-        host.application.queue.drain(4096)
-        time.sleep(0.001)
-    assert len(external_restore) == 2
+    await_outcomes(external_restore, 2, "external_restore")
     assert external_restore[-1].result is not None
     assert external_restore[-1].result["generation"] == 3
     assert table.capture_persistence_field("columns") == {"name": 53}

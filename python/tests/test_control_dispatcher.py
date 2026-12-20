@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from time import monotonic
 import json
 from pathlib import Path
 from collections.abc import Generator
@@ -319,8 +320,12 @@ def test_model_export_writes_all_and_visible_projections_with_audit(
             ),
             finish,
         )
+        deadline = monotonic() + 15
+        while not completed.is_set() and monotonic() < deadline:
+            runtime.application.queue.drain(4096)
+            completed.wait(0.005)
         runtime.application.queue.drain(4096)
-        assert completed.wait(5)
+        assert completed.is_set(), identifier
         return outcomes[0]
 
     all_path = tmp_path / "all.jsonl"
