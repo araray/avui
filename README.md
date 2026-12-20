@@ -40,7 +40,11 @@ avui run examples/declarative/farol.yaml --trust trusted --theme sul --colors tr
 Use a 100 × 28 UTF-8 terminal on Linux and press F10 to quit. The
 [YAML gallery](docs/guides/yaml-gallery.md) also has an interactive ferry
 ticket, a mixtape editor and a guide to using tags for styling, layout
-queries and shortcuts.
+queries and shortcuts. Try [Arco’s festival programme](examples/declarative/studio/arco.yaml)
+for an offline mix of Markdown, badges and charts. [Pulso](examples/declarative/live_stream.yaml)
+changes color when a sample crosses 80 percent.
+
+[![Arco festival programme, shoreline skyline, signal, ticket meters and evening sets](docs/assets/screens/arco.png)](docs/guides/yaml-gallery.md#arco)
 
 ## Quick start
 

@@ -49,9 +49,13 @@ providers:
         import json
         import time
         levels = ("info", "info", "warning", "success")
+        messages = ("Orla transmitter online", "Tuning to the night programme",
+                    "Static on the east antenna", "Clean signal at the pier",
+                    "Sound check on stage two", "Opening the request line",
+                    "Echo in the return channel", "Live from Porto Alegre")
         for tick in range(240):
             level = levels[tick % len(levels)]
-            print(json.dumps({"tick": tick, "level": level, "message": f"event {tick:03d}"}), flush=True)
+            print(json.dumps({"tick": tick, "level": level, "message": messages[tick % len(messages)]}), flush=True)
             time.sleep(0.25)
     parser: {kind: jsonl, strict: true}
     timeout: 65
@@ -71,7 +75,7 @@ providers:
         for tick in range(150):
             value = round(50 + 42 * math.sin(tick / 9), 1)
             state = "hot" if value >= 80 else "nominal"
-            print(json.dumps({"tick": tick, "metric": "synthetic load", "value": value, "state": state}), flush=True)
+            print(json.dumps({"tick": tick, "state": state, "value": value}), flush=True)
             time.sleep(0.4)
     parser: {kind: jsonl, strict: true}
     timeout: 65
@@ -88,9 +92,10 @@ providers:
         import json
         import time
         states = ("idle", "running", "running", "complete")
+        stations = ("Orla", "Guaíba", "Redenção", "Gasômetro")
         for tick in range(80):
             worker = tick % 4
-            print(json.dumps({"worker": f"worker-{worker}", "state": states[tick % 4], "jobs": tick // 4}), flush=True)
+            print(json.dumps({"worker": stations[worker], "state": states[(worker + tick // 4) % 4], "jobs": tick // 4}), flush=True)
             time.sleep(0.75)
     parser: {kind: jsonl, strict: true}
     timeout: 65
@@ -172,7 +177,7 @@ views:
           - type: split
             id: workspace
             axis: horizontal
-            weights: [1, 2]
+            weights: [2, 3]
             minima: [28, 46]
             children:
               - type: stack
@@ -185,7 +190,7 @@ views:
                     tags: [panel]
                     id: metric-frame
                     title: Current synthetic load
-                    footer: "One provider fans out to scalar + stream models"
+                    footer: "Alert threshold   80%"
                     padding: 1
                     children:
                       - type: progress-bar
@@ -199,7 +204,7 @@ views:
                     tags: [panel]
                     id: metric-log-frame
                     title: Metric stream
-                    footer: "Newest 80 records retained; follow mode enabled"
+                    footer: "Live  •  last 80 samples"
                     padding: 1
                     children:
                       - type: text-view
@@ -223,7 +228,7 @@ views:
                     tags: [panel]
                     id: event-frame
                     title: Event timeline
-                    footer: "Append binding + drop-oldest table buffer"
+                    footer: "Append  •  oldest event drops first"
                     padding: 1
                     children:
                       - type: table
@@ -239,7 +244,7 @@ views:
                     tags: [panel]
                     id: worker-frame
                     title: Worker state
-                    footer: "Upsert preserves one stable row per worker"
+                    footer: "Upsert  •  one row per station"
                     padding: 1
                     children:
                       - type: table
@@ -254,6 +259,6 @@ views:
           - type: status-bar
             id: status
             fields:
-              - {id: streams, text: "3 command streams / 4 bindings / bounded queues", width: flex}
-              - {id: rate, text: "250–750 ms samples", width: auto, align: center}
-              - {id: quit, text: "Ctrl+X quit", width: auto, align: right}
+              - {id: streams, text: "ON AIR    ✦    3 streams   /   4 bindings", width: flex}
+              - {id: rate, text: "250–750 ms    ", width: auto, align: center}
+              - {id: quit, text: "   F10 quit", width: auto, align: right}

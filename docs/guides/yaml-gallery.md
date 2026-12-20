@@ -242,6 +242,14 @@ views:
 
 ### Make a reading change color
 
+[![Pulso showing seven turquoise nominal samples followed by coral alerts at the 80 percent boundary](../assets/screens/pulso.png)](../../examples/declarative/live_stream.yaml)
+
+Read the left column from the top down. Tick 7 is still nominal at 79.5.
+Tick 8 is hot at 82.6. Both states remain visible because the viewer
+retains earlier samples. The frame was captured in the Python runner at
+126 × 30. The event table at right records a fictional radio broadcast,
+and the lower table updates the same four stations in place.
+
 [Pulso](../../examples/declarative/live_stream.yaml) streams synthetic
 load every 400 ms. Review the embedded Python command before granting
 trust. In a few seconds the reading will cross 80 and then fall again.

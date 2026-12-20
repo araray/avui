@@ -164,7 +164,7 @@ def test_preserves_container_models_properties_and_inert_stream_text() -> None:
     ]
     assert isinstance(workspace, SplitPane)
     assert workspace.axis is Axis.HORIZONTAL
-    assert workspace.weights == (1, 2)
+    assert workspace.weights == (2, 3)
     assert workspace.minima == (28, 46)
     assert isinstance(progress, ProgressBar)
     assert progress.properties.find("min") is not None
