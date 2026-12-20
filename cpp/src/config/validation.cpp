@@ -786,7 +786,7 @@ DeclarativeCatalog core_declarative_catalog() {
         "tree-view",       "agent-composer", "agent-diff-view",
         "agent-graph",
         "agent-tool-inspector",
-        "agent-transcript"};
+        "agent-transcript", "markdown-view"};
     return catalog;
 }
 

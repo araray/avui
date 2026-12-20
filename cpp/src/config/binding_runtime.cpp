@@ -13,6 +13,7 @@
 #include <avui/data/manager.hpp>
 #include <avui/layout/units.hpp>
 #include <avui/widgets/containers.hpp>
+#include <avui/widgets/markdown_view.hpp>
 #include <avui/widgets/table.hpp>
 #include <avui/widgets/text_view.hpp>
 
@@ -62,7 +63,8 @@ data::PropertyAdapter write_adapter(
 
 class StreamTextProjection {
   public:
-    explicit StreamTextProjection(widgets::TextView& view) : view_(view) {}
+    explicit StreamTextProjection(widgets::TextView& view)
+        : view_(view), markdown_(dynamic_cast<widgets::markdown_view*>(&view)) {}
 
     bool assign(const json& value, std::string& error) {
         std::deque<Record> current;
@@ -112,7 +114,10 @@ class StreamTextProjection {
             records_.begin(), records_.end(), [&](const Record& record) {
                 return record.sequence == current.front().sequence;
             });
-        if (retained == records_.end()) {
+        // A Markdown record may contribute zero or several display lines.
+        // Re-project on eviction to drop its blocks, links and anchors together.
+        if (retained == records_.end() ||
+            (markdown_ && retained != records_.begin())) {
             rebuild(current);
             records_ = std::move(current);
             observe_buffer();
@@ -178,8 +183,8 @@ class StreamTextProjection {
         return rendered;
     }
 
-    static bool decode(const json& value, std::deque<Record>& records,
-                       std::string& error) {
+    bool decode(const json& value, std::deque<Record>& records,
+                std::string& error) const {
         if (!value.is_object() || !value.contains("records") ||
             !value.at("records").is_array()) {
             error = "text-view.model: expected a stream-model projection";
@@ -204,7 +209,12 @@ class StreamTextProjection {
             }
             Record record;
             record.sequence = item.at("seq").get<std::uint64_t>();
-            record.text = render_record(item.at("record"));
+            const auto& payload = item.at("record");
+            record.text = render_record(
+                markdown_ && payload.is_object() && payload.contains("text") &&
+                        payload.at("text").is_string()
+                    ? payload.at("text")
+                    : payload);
             record.lines = static_cast<std::size_t>(
                 std::count(record.text.begin(), record.text.end(), '\n'));
             records.push_back(std::move(record));
@@ -215,13 +225,21 @@ class StreamTextProjection {
     template <typename Iterator>
     void append(Iterator begin, Iterator end) {
         for (auto record = begin; record != end; ++record) {
-            view_.append_bytes(record->text);
+            if (markdown_) {
+                markdown_->append_markdown(record->text);
+            } else {
+                view_.append_bytes(record->text);
+            }
         }
     }
 
     void rebuild(const std::deque<Record>& records) {
         const std::uint64_t dropped_before = view_.buffer().dropped_lines();
-        view_.set_text("");
+        if (markdown_) {
+            markdown_->set_markdown("");
+        } else {
+            view_.set_text("");
+        }
         append(records.begin(), records.end());
         incremental_safe_ =
             view_.buffer().dropped_lines() == dropped_before;
@@ -233,6 +251,7 @@ class StreamTextProjection {
     }
 
     widgets::TextView& view_;
+    widgets::markdown_view* markdown_;
     std::deque<Record> records_;
     std::uint64_t observed_revision_ = 0;
     std::uint64_t observed_dropped_lines_ = 0;
@@ -1213,7 +1232,9 @@ std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
             fail({}, plan_path, "planned widget/config must be objects");
         }
         const json& config = planned_widget.at("config");
-        if (!config.contains("model")) {
+        const std::string member =
+            planned_widget.value("type", "") == "markdown-view" ? "source" : "model";
+        if (!config.contains(member)) {
             continue;
         }
         if (!planned_widget.contains("id") ||
@@ -1221,26 +1242,27 @@ std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
             planned_widget.at("id").get<std::string>().empty() ||
             !planned_widget.contains("type") ||
             !planned_widget.at("type").is_string() ||
-            !config.at("model").is_string()) {
+            !config.at(member).is_string()) {
             fail({}, plan_path, "model-bound widget plan is malformed");
         }
 
         const std::string widget_id =
             planned_widget.at("id").get<std::string>();
         const std::string type = planned_widget.at("type").get<std::string>();
-        if (type != "progress-bar" && type != "text-view") {
+        if (type != "progress-bar" && type != "text-view" &&
+            type != "markdown-view") {
             continue;
         }
         const std::string object_path =
             planned_widget.value("object_path", plan_path);
-        const std::string source = config.at("model").get<std::string>();
+        const std::string source = config.at(member).get<std::string>();
         const std::string target =
             "widget:" + widget_id +
             (type == "progress-bar" ? ".value" : ".__model_stream");
         const std::string implicit_id = "widget-model/" + widget_id;
 
         if (by_id.count(implicit_id) != 0) {
-            fail(implicit_id, object_path + "/model",
+            fail(implicit_id, object_path + "/" + member,
                  "implicit widget-model binding id conflicts with an explicit binding");
         }
         for (const auto& [explicit_id, planned] : by_id) {
@@ -1248,7 +1270,7 @@ std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
             if (explicit_target != planned.value->end() &&
                 explicit_target->is_string() &&
                 explicit_target->get<std::string>() == target) {
-                fail(implicit_id, object_path + "/model",
+                fail(implicit_id, object_path + "/" + member,
                      "model shorthand and explicit binding '" + explicit_id +
                          "' both write " + target);
             }
@@ -1263,7 +1285,7 @@ std::unique_ptr<RuntimeBindingGraph> instantiate_binding_graph(
             live_order.push_back(
                 &graph->engine().add(std::move(declaration)));
         } catch (const std::exception& error) {
-            fail(implicit_id, object_path + "/model", error.what());
+            fail(implicit_id, object_path + "/" + member, error.what());
         }
     }
     for (data::Binding* binding : live_order) {

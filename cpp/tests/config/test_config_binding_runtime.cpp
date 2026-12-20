@@ -12,6 +12,7 @@
 #include <avui/widgets/builtins.hpp>
 #include <avui/widgets/containers.hpp>
 #include <avui/widgets/label.hpp>
+#include <avui/widgets/markdown_view.hpp>
 #include <avui/widgets/progress_bar.hpp>
 #include <avui/widgets/table.hpp>
 #include <avui/widgets/text_view.hpp>
@@ -95,6 +96,44 @@ TEST(ConfigBindingRuntime, SynchronizesInitialValueThenTracksModelChanges) {
     live.pump();
     EXPECT_EQ(label->text_property().get(), "Updated");
     EXPECT_EQ(live.bindings->engine().lookup("show")->counters().updates, 2u);
+}
+
+TEST(ConfigBindingRuntime, MarkdownSourceProjectsAndEvictsParsedBlocks) {
+    LiveConfig live(R"yaml(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+models:
+  report:
+    type: stream
+    buffer: {capacity: 2, eviction: drop-oldest}
+    values: [{text: "# Serra"}, "Visit [Orla](https://example.org)"]
+views:
+  main:
+    children:
+      - {type: markdown-view, id: report, source: model:report, toc: true}
+      - {type: markdown-view, id: blank}
+)yaml");
+    auto* report = dynamic_cast<widgets::markdown_view*>(live.forest.find("report"));
+    auto* blank = dynamic_cast<widgets::markdown_view*>(live.forest.find("blank"));
+    auto* stream = dynamic_cast<data::StreamModel*>(live.models->find("report"));
+    ASSERT_NE(report, nullptr);
+    ASSERT_NE(blank, nullptr);
+    ASSERT_NE(stream, nullptr);
+    live.pump();
+    EXPECT_TRUE(blank->buffer().empty());
+    ASSERT_EQ(report->toc_entries().size(), 1u);
+    EXPECT_EQ(report->toc_entries().front().slug, "serra");
+    ASSERT_EQ(report->links().size(), 1u);
+    EXPECT_NE(report->export_text().find("Visit Orla"), std::string::npos);
+    EXPECT_EQ(stream->append("# Pampa"), data::IngestResult::AppendedWithEviction);
+    live.pump();
+    ASSERT_EQ(report->toc_entries().size(), 1u);
+    EXPECT_EQ(report->toc_entries().front().slug, "pampa");
+    EXPECT_EQ(report->links().size(), 1u);
+    EXPECT_EQ(stream->append("Sunset"), data::IngestResult::AppendedWithEviction);
+    live.pump();
+    EXPECT_TRUE(report->links().empty());
+    EXPECT_EQ(report->export_text().find("Orla"), std::string::npos);
 }
 
 TEST(ConfigBindingRuntime, WidgetModelShorthandsUseBindingLifecycle) {
@@ -194,6 +233,12 @@ application: {name: Demo, id: com.example.demo, profile: core}
 models: {value: {type: scalar, value: text}}
 views: {main: {children: [{type: text-view, id: logs, model: model:value}]}}
 )", "logs");
+    expect_runtime_error(R"(
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+models: {value: {type: scalar, value: text}}
+views: {main: {children: [{type: markdown-view, id: report, source: model:value}]}}
+)", "report");
 }
 
 TEST(ConfigBindingRuntime, RejectsTwoWritersForWidgetModelShorthand) {

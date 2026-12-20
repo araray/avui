@@ -220,7 +220,8 @@ class _StreamTextProjection:
             ),
             None,
         )
-        if retained is None:
+        # Markdown blocks and anchors need not correspond to raw line counts.
+        if retained is None or (retained and isinstance(self._view, MarkdownView)):
             self._rebuild(current)
             self._records = current
             self._observe_buffer()
@@ -267,6 +268,12 @@ class _MarkdownStreamProjection(_StreamTextProjection):
     def __init__(self, view: MarkdownView) -> None:
         super().__init__(view)
         self._markdown_view = view
+
+    @staticmethod
+    def _render_record(record: JsonValue) -> str:
+        if isinstance(record, dict) and isinstance(record.get("text"), str):
+            record = record["text"]
+        return _StreamTextProjection._render_record(record)
 
     def _append(self, records: list[_StreamTextRecord]) -> None:
         for record in records:
@@ -939,13 +946,13 @@ def instantiate_binding_graph(
             if implicit_id in by_id:
                 _fail(
                     implicit_id,
-                    f"{object_path}/model",
+                    f"{object_path}/{member}",
                     "implicit widget-model binding id conflicts with an explicit binding",
                 )
             if target in explicit_targets:
                 _fail(
                     implicit_id,
-                    f"{object_path}/model",
+                    f"{object_path}/{member}",
                     "model shorthand and an explicit binding both write the widget value",
                 )
             try:
@@ -958,7 +965,7 @@ def instantiate_binding_graph(
                     )
                 )
             except (BindingError, TypeError, ValueError, RuntimeError) as error:
-                _fail(implicit_id, f"{object_path}/model", str(error))
+                _fail(implicit_id, f"{object_path}/{member}", str(error))
             graph._binding_order.append(implicit_id)
 
         graph.engine.synchronize()

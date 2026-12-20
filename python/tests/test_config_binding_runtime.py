@@ -36,6 +36,7 @@ from avui.widget import PropertyAssignStatus
 from avui.widgets import (
     Dock,
     Label,
+    MarkdownView,
     Overlay,
     ProgressBar,
     ScrollView,
@@ -163,6 +164,51 @@ def test_provider_delivery_updates_widget_and_model_shorthand() -> None:
     assert text.export_text == '{"tick":1,"value":42}\n{"tick":2,"value":43}\n'
     bindings.close()
     providers.close()
+
+
+def test_markdown_source_projects_and_evicts_parsed_blocks(tmp_path: Path) -> None:
+    config = tmp_path / "markdown.yaml"
+    config.write_text(
+        """
+schema: avui.app/v1
+application: {name: Demo, id: com.example.demo, profile: trusted}
+models:
+  report:
+    type: stream
+    buffer: {capacity: 2, eviction: drop-oldest}
+    values: [{text: "# Serra"}, "Visit [Orla](https://example.org)"]
+views:
+  main:
+    children:
+      - {type: markdown-view, id: report, source: model:report, toc: true}
+      - {type: markdown-view, id: blank}
+""",
+        encoding="utf-8",
+    )
+    application, models, providers, _, forest, bindings = runtime_parts(plan_at(config))
+    try:
+        report = forest.find("report")
+        blank = forest.find("blank")
+        stream = models.find("report")
+        assert isinstance(report, MarkdownView)
+        assert isinstance(blank, MarkdownView)
+        assert isinstance(stream, StreamModel)
+        application.drain(4096)
+        assert not blank.export_text
+        assert [entry.slug for entry in report.toc_entries] == ["serra"]
+        assert len(report.links) == 1
+        assert "Visit Orla" in report.export_text
+        assert stream.append("# Pampa") is IngestResult.APPENDED_WITH_EVICTION
+        application.drain(4096)
+        assert [entry.slug for entry in report.toc_entries] == ["pampa"]
+        assert len(report.links) == 1
+        assert stream.append("Sunset") is IngestResult.APPENDED_WITH_EVICTION
+        application.drain(4096)
+        assert not report.links
+        assert "Orla" not in report.export_text
+    finally:
+        bindings.close()
+        providers.close()
 
 
 def test_stream_text_shorthand_is_incremental_owned_and_self_repairing() -> None:

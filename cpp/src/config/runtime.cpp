@@ -502,7 +502,8 @@ void apply_special_config(Widget& widget, const json& config,
         }
         consumed.insert("highlight");
     }
-    if (auto* view = dynamic_cast<widgets::TextView*>(&widget)) {
+    if (auto* view = dynamic_cast<widgets::TextView*>(&widget);
+        view && config.contains("highlight")) {
         std::string error;
         if (!view->set_highlights(
                 highlight_rules(config.at("highlight"), widget_id,
@@ -596,6 +597,12 @@ void apply_special_config(Widget& widget, const json& config,
             consumed.insert("model");
         } else {
             reject_reference("model");
+        }
+    } else if (type == "markdown-view") {
+        if (injected_model) {
+            consumed.insert("source");
+        } else {
+            reject_reference("source");
         }
     } else if (type == "progress-bar") {
         if (injected_model && config.contains("model")) {
@@ -832,18 +839,20 @@ std::unique_ptr<Widget> create_planned_widget(
         }
         injected_model = true;
     }
-    if (type == "text-view" && config_value.contains("model")) {
+    if ((type == "text-view" && config_value.contains("model")) ||
+        (type == "markdown-view" && config_value.contains("source"))) {
+        const bool markdown = type == "markdown-view";
+        const std::string member = markdown ? "source" : "model";
         if (registration.origin != "core" ||
-            registration.type_name != "TextView") {
-            fail(widget_id, object_path,
-                 "overridden text-view factory exposes no model-binding "
-                 "adapter");
+            registration.type_name != (markdown ? "MarkdownView" : "TextView")) {
+            fail(widget_id, object_path, "overridden " + std::string(type) +
+                 " factory exposes no model-binding adapter");
         }
         data::Model& model = referenced_model(
-            config_value, "model", services.models, widget_id, object_path);
+            config_value, member, services.models, widget_id, object_path);
         if (dynamic_cast<data::StreamModel*>(&model) == nullptr) {
-            fail(widget_id, child_path(object_path, "model"),
-                 "text-view requires a stream model");
+            fail(widget_id, child_path(object_path, member),
+                 std::string(type) + " requires a stream model");
         }
         injected_model = true;
     }
