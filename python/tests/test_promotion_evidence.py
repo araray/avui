@@ -212,6 +212,9 @@ def test_reference_parser_reads_generated_lines() -> None:
         "avui.testing.Event": "stable",
         "avui.runtime.Clock": "provisional",
     }
+    assert reference_classifications(
+        "- `avui.testing.Event(modifiers: tuple[str, ...] = ()) -> None` — class (stable)"
+    ) == {"avui.testing.Event": "stable"}
 
 
 def test_valid_bundle_passes_validation() -> None:

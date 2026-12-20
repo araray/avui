@@ -130,7 +130,9 @@ def reference_classifications(text: str) -> dict[str, str]:
     for line in text.splitlines():
         match = line_re.match(line)
         if match:
-            classified[match.group(1)] = match.group(2)
+            # Signatures now live inside the code span. Only the qualified
+            # name is a manifest key, even when defaults contain parentheses.
+            classified[match.group(1).partition("(")[0]] = match.group(2)
     return classified
 
 

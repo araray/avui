@@ -567,8 +567,13 @@ def _chart_renderer(*, bars: bool, ascii_only: bool) -> CanvasRendererRegistrati
 _CHARTS = CanvasRendererRegistry()
 for _bars in (False, True):
     for _ascii_only in (False, True):
-        if not _CHARTS.add(_chart_renderer(bars=_bars, ascii_only=_ascii_only)).ok:
-            raise RuntimeError("invalid built-in chart renderer")
+        _registration = _CHARTS.add(_chart_renderer(bars=_bars, ascii_only=_ascii_only))
+        if not _registration.ok:
+            raise _canvas_argument(
+                _registration.diagnostic,
+                "registration",
+                "avui.widgets.CanvasRendererRegistry.add",
+            )
 
 
 def _canvas_config(config: WidgetConfig) -> WidgetConfig:
