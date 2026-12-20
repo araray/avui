@@ -766,21 +766,46 @@ class _PosixTerminalTransport:
         if not isinstance(data, bytes):
             raise TypeError("terminal output must be bytes")
         offset = 0
+        # A slow terminal may accept only a prefix. Resume at the first
+        # unsent byte, with one bounded wait budget for the complete frame.
+        deadline_ns = time.monotonic_ns() + 250_000_000
+        view = memoryview(data)
         while offset < len(data):
             try:
-                written = os.write(self._output_fd, data[offset:])
+                written = os.write(self._output_fd, view[offset:])
             except InterruptedError:
-                continue
-            except BlockingIOError:
-                return False
-            except OSError as error:
-                if error.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                if time.monotonic_ns() >= deadline_ns:
                     return False
-                raise BackendError(
-                    BackendErrorKind.FATAL,
-                    "commit",
-                    f"terminal output failed (errno {error.errno})",
-                ) from error
+                continue
+            except OSError as error:
+                if error.errno not in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    raise BackendError(
+                        BackendErrorKind.FATAL,
+                        "commit",
+                        f"terminal output failed (errno {error.errno})",
+                    ) from error
+                remaining = deadline_ns - time.monotonic_ns()
+                if remaining <= 0:
+                    return False
+                poller = select.poll()
+                poller.register(self._output_fd, select.POLLOUT)
+                try:
+                    ready = poller.poll((remaining + 999_999) // 1_000_000)
+                except InterruptedError:
+                    continue
+                except OSError as failure:
+                    raise BackendError(
+                        BackendErrorKind.FATAL, "commit",
+                        f"wait for terminal output failed (errno {failure.errno})",
+                    ) from failure
+                if not ready:
+                    return False
+                if not ready[0][1] & select.POLLOUT:
+                    raise BackendError(
+                        BackendErrorKind.FATAL, "commit",
+                        "terminal closed while waiting to flush",
+                    )
+                continue
             if written <= 0:
                 raise BackendError(
                     BackendErrorKind.FATAL,

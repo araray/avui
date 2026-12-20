@@ -128,6 +128,36 @@ def test_transport_is_inert_then_enters_raw_mode_and_restores_exactly() -> None:
         assert fcntl.fcntl(pair.slave, fcntl.F_GETFL) == flags_before
 
 
+def test_backpressure_preserves_frame_bytes_and_stalled_output_times_out() -> None:
+    with PtyPair() as pair:
+        transport = _make_posix_terminal_transport_for_fds(
+            pair.slave, pair.slave, PosixTerminalConfig(enable_signal_resize=False)
+        )
+        before = termios.tcgetattr(pair.slave)
+        transport.acquire()
+        data = "\x1b[32mPorto Alegre • Arco\x1b[0m".encode() * 4096
+        received = bytearray()
+
+        def read_late() -> None:
+            time.sleep(0.02)
+            deadline = time.monotonic() + 2
+            while len(received) < len(data) and time.monotonic() < deadline:
+                received.extend(_drain(pair.master))
+                time.sleep(0.001)
+
+        reader = threading.Thread(target=read_late)
+        reader.start()
+        try:
+            assert transport.write_all(data)
+            reader.join(3)
+            assert received == data
+            assert not transport.write_all(data)
+        finally:
+            reader.join()
+            transport.release()
+        assert termios.tcgetattr(pair.slave) == before
+
+
 def test_nonblocking_input_complete_output_and_eof_use_real_pty() -> None:
     with PtyPair() as pair:
         transport = _make_posix_terminal_transport_for_fds(

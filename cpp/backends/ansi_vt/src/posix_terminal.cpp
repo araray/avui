@@ -354,6 +354,13 @@ public:
         }
 
         try {
+            // Retain the actual terminal across session-level stdout/stderr
+            // redirection. The strict guard must see application writes only.
+            terminal_output_ = ::fcntl(output_fd_, F_DUPFD_CLOEXEC, 3);
+            if (terminal_output_ < 0) {
+                throw BackendError(BackendErrorKind::Fatal, "initialize",
+                                   error_detail("duplicate terminal output", errno));
+            }
             make_self_pipe(resize_pipe_);
             make_self_pipe(control_pipe_);
             if (allow_terminal_signals_) {
@@ -416,6 +423,10 @@ public:
     }
 
     void rollback_terminal_hooks() noexcept {
+        if (terminal_output_ >= 0) {
+            (void)::close(terminal_output_);
+            terminal_output_ = -1;
+        }
         if (signal_slot_ < kMaxPhysicalTerminals) {
             unregister_signal_pipes(signal_slot_);
             signal_slot_ = kMaxPhysicalTerminals;
@@ -451,7 +462,7 @@ public:
     Size query_size() const override {
         require_acquired("size");
         struct winsize size {};
-        if (::ioctl(output_fd_, TIOCGWINSZ, &size) < 0 &&
+        if (::ioctl(terminal_output_, TIOCGWINSZ, &size) < 0 &&
             ::ioctl(input_fd_, TIOCGWINSZ, &size) < 0) {
             throw BackendError(BackendErrorKind::Fatal, "size",
                                error_detail("terminal size query", errno));
@@ -466,7 +477,7 @@ public:
 
     TerminfoHints terminfo_hints() const override {
         require_acquired("capability discovery");
-        return read_posix_terminfo_hints(output_fd_);
+        return read_posix_terminfo_hints(terminal_output_);
     }
 
     ReadResult read(std::size_t max_bytes) override {
@@ -510,9 +521,13 @@ public:
     bool write_all(std::string_view bytes) override {
         require_acquired("commit");
         std::size_t offset = 0;
+        // One backpressure budget for the entire frame. Preserve the byte
+        // offset after short writes, including in the middle of a VT sequence.
+        using Clock = std::chrono::steady_clock;
+        const auto deadline = Clock::now() + std::chrono::milliseconds(250);
         while (offset < bytes.size()) {
             const ssize_t count =
-                ::write(output_fd_, bytes.data() + offset, bytes.size() - offset);
+                ::write(terminal_output_, bytes.data() + offset, bytes.size() - offset);
             if (count > 0) {
                 offset += static_cast<std::size_t>(count);
                 continue;
@@ -522,10 +537,31 @@ public:
                                    "terminal output closed during flush");
             }
             if (errno == EINTR) {
+                if (Clock::now() >= deadline) {
+                    return false;
+                }
                 continue;
             }
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                return false;
+                const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
+                    deadline - Clock::now()).count();
+                if (remaining <= 0) {
+                    return false;
+                }
+                pollfd output{terminal_output_, POLLOUT, 0};
+                const int ready = ::poll(&output, 1, static_cast<int>(remaining));
+                if (ready == 0) {
+                    return false;
+                }
+                if (ready < 0 && errno != EINTR) {
+                    throw BackendError(BackendErrorKind::Fatal, "commit",
+                                       error_detail("wait for terminal output", errno));
+                }
+                if (ready > 0 && !(output.revents & POLLOUT)) {
+                    throw BackendError(BackendErrorKind::Fatal, "commit",
+                                       "terminal closed while waiting to flush");
+                }
+                continue;
             }
             throw BackendError(BackendErrorKind::Fatal, "commit",
                                error_detail("terminal output", errno));
@@ -705,6 +741,7 @@ private:
 
     int input_fd_ = -1;
     int output_fd_ = -1;
+    int terminal_output_ = -1;
     int saved_input_flags_ = 0;
     struct termios saved_termios_ {};
     int resize_pipe_[2] = {-1, -1};

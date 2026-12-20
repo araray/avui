@@ -13,11 +13,13 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <future>
 #include <poll.h>
 #include <pty.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <thread>
 #include <unistd.h>
 
 #include "posix_terminal.hpp"
@@ -546,6 +548,32 @@ TEST(PosixTerminalTransport, TerminfoObservationsStayInsideBackendTarget) {
 #endif
 }
 
+TEST(PosixTerminalTransport, BackpressurePreservesBytesAndStallsAreBounded) {
+    PtyPair pty;
+    auto transport = make_posix_terminal_transport_for_fds(pty.slave(), pty.slave());
+    transport->acquire();
+    std::string frame;
+    for (int i = 0; i < 4096; ++i) {
+        frame += "\x1b[32mPorto Alegre • Arco\x1b[0m";
+    }
+    auto reader = std::async(std::launch::async, [&] {
+        std::string received;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(2);
+        while (received.size() < frame.size() &&
+               std::chrono::steady_clock::now() < deadline) {
+            received += drain_fd(pty.master());
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return received;
+    });
+    EXPECT_TRUE(transport->write_all(frame));
+    EXPECT_EQ(reader.get(), frame);
+    EXPECT_FALSE(transport->write_all(frame));
+    transport->release();
+}
+
 TEST(PosixTerminalTransport, RejectsNonTerminalsBeforeChangingState) {
     int fds[2] = {-1, -1};
     ASSERT_EQ(::pipe(fds), 0);
@@ -624,6 +652,115 @@ TEST(PosixTerminalTransport, RealBackendEndToEndThroughPtyAndVtParser) {
     EXPECT_EQ(after.c_oflag, before.c_oflag);
     EXPECT_EQ(after.c_cflag, before.c_cflag);
     EXPECT_EQ(after.c_lflag, before.c_lflag);
+}
+
+// Exercise the same descriptors as the CLI. Passing pty.slave() as the
+// output descriptor directly would hide interference between the guard
+// and the terminal transport.
+class RedirectStdioToPty {
+public:
+    explicit RedirectStdioToPty(int fd)
+        : out_(::dup(STDOUT_FILENO)), err_(::dup(STDERR_FILENO)) {
+        if (out_ < 0 || err_ < 0 || ::dup2(fd, STDOUT_FILENO) < 0 ||
+            ::dup2(fd, STDERR_FILENO) < 0) {
+            restore();
+            throw std::runtime_error("failed to redirect test stdio");
+        }
+    }
+    ~RedirectStdioToPty() { restore(); }
+    RedirectStdioToPty(const RedirectStdioToPty&) = delete;
+    RedirectStdioToPty& operator=(const RedirectStdioToPty&) = delete;
+
+private:
+    void restore() noexcept {
+        if (out_ >= 0) {
+            (void)::dup2(out_, STDOUT_FILENO);
+            ::close(out_);
+        }
+        if (err_ >= 0) {
+            (void)::dup2(err_, STDERR_FILENO);
+            ::close(err_);
+        }
+    }
+    int out_;
+    int err_;
+};
+
+TEST(PosixTerminalTransport, StrictStdioOwnFramesPassAndStrayWritesEscalate) {
+    ScopedTerm term("xterm-256color");
+    for (int descriptor : {STDOUT_FILENO, STDERR_FILENO}) {
+        SCOPED_TRACE(descriptor);
+        PtyPair pty(8, 3);
+        struct termios before {};
+        ASSERT_EQ(::tcgetattr(pty.slave(), &before), 0);
+        VirtualClock clock;
+        Application app("pty-strict", clock);
+        TestVtScreen screen(8, 3);
+        bool painted = false;
+        bool guarded = false;
+        bool released = false;
+        bool wrote = false;
+        std::string bytes;
+        std::string code;
+        {
+            RedirectStdioToPty redirect(pty.slave());
+            AnsiVtBackend::Config config;
+            EnvHints env;
+            env.term = "xterm-256color";
+            env.lang = "C.UTF-8";
+            config.environment = env;
+            AnsiVtBackend backend(
+                make_posix_terminal_transport_for_fds(pty.slave(), STDOUT_FILENO),
+                clock, [&app] { return app.next_sequence(); }, config);
+            ::avui::render::FramePipeline pipeline(backend, clock);
+            RuntimeTextRoot root;
+            pipeline.mount_ref("root", &root);
+            RuntimeSessionConfig options;
+            options.strict_stdio = true;
+            RuntimeSession session(app, backend, pipeline, options);
+            session.start();
+            guarded = session.stdio_capture_active();
+            bytes = drain_fd(pty.master());
+            screen.feed(bytes);
+            painted = screen.alternate_screen() && screen.cell(0, 0) == 'R';
+            // A direct descriptor leak must fail on the application writer
+            // thread, without the payload ever reaching the VT parser.
+            constexpr std::string_view stray = "UNROUTED\n";
+            wrote = ::write(descriptor, stray.data(), stray.size()) ==
+                    static_cast<ssize_t>(stray.size());
+            const auto deadline = std::chrono::steady_clock::now() +
+                                  std::chrono::seconds(3);
+            try {
+                while (std::chrono::steady_clock::now() < deadline) {
+                    if (app.queue().depth(Lane::Lifecycle)) {
+                        (void)session.run_cycle();
+                    } else {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    }
+                }
+            } catch (const ::avui::Error& violation) {
+                code = std::string(violation.code());
+            }
+            released = !session.stdio_capture_active();
+        }
+        EXPECT_TRUE(guarded);
+        EXPECT_TRUE(painted);
+        EXPECT_TRUE(wrote);
+        EXPECT_EQ(code, "runtime.strict_stdio_write");
+        EXPECT_TRUE(released);
+        EXPECT_EQ(app.state(), AppState::TERMINATED);
+        const auto cleanup = drain_fd(pty.master());
+        screen.feed(cleanup);
+        EXPECT_EQ((bytes + cleanup).find("UNROUTED"), std::string::npos);
+        EXPECT_FALSE(screen.alternate_screen());
+        EXPECT_TRUE(screen.cursor_visible());
+        struct termios after {};
+        ASSERT_EQ(::tcgetattr(pty.slave(), &after), 0);
+        EXPECT_EQ(before.c_iflag, after.c_iflag);
+        EXPECT_EQ(before.c_oflag, after.c_oflag);
+        EXPECT_EQ(before.c_cflag, after.c_cflag);
+        EXPECT_EQ(before.c_lflag, after.c_lflag);
+    }
 }
 
 TEST(PosixTerminalTransport, RuntimeSessionOwnsRealPtyLoopAndRestoration) {
