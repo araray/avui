@@ -1,13 +1,16 @@
 # AVUI user guides
 
-This directory holds the AVUI user-facing guide set. Guides describe the
-implementation as it exists in this repository; every command shown was
-executed against this tree. Normative statements live only in
-`docs/specs/` — when a guide and a specification chapter disagree, the
-specification wins and the guide is a bug.
+Start with the [gallery](gallery.md), then find a single control in the
+[illustrated component manual](../reference/components.md). The guides
+describe the programs in the checkout. The [specifications](../specs/)
+describe obligations, including features still being implemented.
 
 | Guide | Contents |
 |---|---|
+| [Architecture](architecture.md) | Follow one input and a provider sample through the implementation, with a map of code ownership |
+| [Gallery](gallery.md) | Three interactive pixel-art scenes, the waterfront, captured example frames and animations |
+| [Recipes](recipes.md) | Change a binding, diagnose an empty view, test an off-thread update and compare engines |
+| [Verification](testing.md) | Run both example clients, separate a state failure from a rendering failure, review goldens |
 | [Getting started](getting-started.md) | Choosing between the declarative runner, AVUI/C++, and AVUI/Python; installing (minimal and full); building your first substantial application in each mode |
 | [Concepts](concepts.md) | Architecture and invariants: the Application/View/Widget/Provider/Command model, execution modes, lifecycle state machines, the single-writer rule, bounded ownership, structured failures, determinism, and the trust/capability model |
 | [Usage](usage.md) | Authoring declarative applications, embedding AVUI as a library (C++ and Python), lifecycle and single-writer rules in practice, headless testing, backends and degradation |
