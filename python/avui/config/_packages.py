@@ -26,7 +26,9 @@ def _read(path: Path, root: Path, limit: int) -> bytes:
     return data
 
 
-def _metadata(data: bytes, path: Path, schema: str, limits: SourceLimits) -> dict[str, Any]:
+def _metadata(
+    data: bytes, path: Path, schema: str, limits: SourceLimits
+) -> dict[str, Any]:
     result = parse_data_source(data.decode("utf-8"), str(path), limits)
     value = result.document.value if result.ok and result.document else None
     if not isinstance(value, dict) or value.get("schema") != schema:
@@ -63,20 +65,28 @@ def _bindings(manifest: dict[str, Any], declaration: dict[str, Any]) -> dict[str
         values["${param:" + name + "}"] = value
     for name in slots:
         content = supplied.get(name, [])
-        if not isinstance(content, list) or not all(isinstance(v, dict) for v in content):
+        if not isinstance(content, list) or not all(
+            isinstance(v, dict) for v in content
+        ):
             raise ValueError(f"slot {name!r} requires a list of widget declarations")
         values["${slot:" + name + "}"] = content
     return values
 
 
-def _substitute(doc: SourceDocument, values: dict[str, Any], limits: SourceLimits) -> None:
+def _substitute(
+    doc: SourceDocument, values: dict[str, Any], limits: SourceLimits
+) -> None:
     # Count before copying. Repeating a large slot must not amplify a small
     # input beyond the expansion limit. Imported values are never re-templated.
     nodes = size = 0
 
     def visit(value: Any, depth: int, replace: bool) -> Any:
         nonlocal nodes, size
-        if replace and isinstance(value, str) and value.startswith(("${param:", "${slot:")):
+        if (
+            replace
+            and isinstance(value, str)
+            and value.startswith(("${param:", "${slot:"))
+        ):
             if value not in values:
                 raise ValueError("unknown package placeholder")
             return visit(values[value], depth, False)
@@ -107,15 +117,21 @@ def resolve(
     if not sep or not _NAME.fullmatch(name) or not version_range:
         raise ValueError("expected pkg:name@range")
     lock_path = (root / "avui.lock.json").resolve()
-    lock = _metadata(_read(lock_path, root, min(limits.max_bytes, 1048576)),
-                     lock_path, "avui.lock/v1", limits)
+    lock = _metadata(
+        _read(lock_path, root, min(limits.max_bytes, 1048576)),
+        lock_path,
+        "avui.lock/v1",
+        limits,
+    )
     packages = _mapping(lock.get("packages"), "locked packages")
     pin = _mapping(packages.get(name), f"lock entry for {name}")
     path = pin.get("path")
     version = pin.get("version")
     if not isinstance(path, str) or not path or Path(path).is_absolute():
         raise ValueError("package path must be relative")
-    if not isinstance(version, str) or not framework_version_satisfies(version, version_range):
+    if not isinstance(version, str) or not framework_version_satisfies(
+        version, version_range
+    ):
         raise ValueError("locked version does not satisfy the requested range")
     folder = (root / path).resolve()
     if not folder.is_relative_to(root):

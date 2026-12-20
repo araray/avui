@@ -52,8 +52,14 @@ def main() -> None:
             if name in packages:
                 raise ValueError(f"multiple directories supplied for {name}")
             packages[name] = record
-        data = json.dumps({"schema": "avui.lock/v1", "packages": packages},
-                          indent=2, sort_keys=True) + "\n"
+        data = (
+            json.dumps(
+                {"schema": "avui.lock/v1", "packages": packages},
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n"
+        )
         lock = root / "avui.lock.json"
         if args.check:
             if lock.read_bytes() != data.encode():

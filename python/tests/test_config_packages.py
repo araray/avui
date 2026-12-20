@@ -23,8 +23,12 @@ def garden(tmp_path: Path) -> Path:
 
 
 def test_pin_rebuild_is_deterministic_and_namespaces_the_slot(garden: Path) -> None:
-    command = [sys.executable, str(ROOT / "scripts/lock_packages.py"),
-               str(garden), str(garden.parent / "flowers")]
+    command = [
+        sys.executable,
+        str(ROOT / "scripts/lock_packages.py"),
+        str(garden),
+        str(garden.parent / "flowers"),
+    ]
     lock = garden.parent / "avui.lock.json"
     expected = lock.read_bytes()
     subprocess.run([*command, "--check"], check=True)
@@ -47,7 +51,9 @@ def test_locked_package_is_checked_before_render(garden: Path, native: bool) -> 
     def render(valid: bool = False) -> str:
         result = subprocess.run(
             [*command, "run", str(garden), "--trust", "trusted", "--render-once"],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
         assert result.returncode == (0 if valid else 1), result.stderr
         if not valid:
