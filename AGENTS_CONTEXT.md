@@ -1,6 +1,100 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
-## Handoff 2026-12-19 (late) — post Wave M · read this first
+## Handoff 2026-12-20 · native recovery, renderer parity and repair audit
+
+The current application checkpoint is `bad87a1`, plus test-only `8dd95c2`. The previous Wave M
+handoff below is historical. Retain its machine rules in section 1, including
+the four-core cap and the frozen CLI fixtures. Use
+`bash /tmp/avui_build4.sh build --target …` for every build. The slot script
+lives in volatile storage. Keep full suite legs separate from compilation.
+The owner works concurrently, commits locally and handles publishing.
+Stage and commit only explicit paths. All scratch work for these repairs
+is under `/media/araray/merlin/sandbox/avui/repair-01/`. Preserve the
+entire sandbox, including the other logo explorations and prior captures.
+
+### Where to start
+
+- The owner chose 04 Trama. The README, `branding/`, the component manual,
+  `docs/guides/yaml-gallery.md` and `examples/declarative/` are current.
+  Keep the register at `/av/repos/docs/avui/issues.md` in the separate
+  docs repository. Its repair log supersedes the older observations.
+  `IMPLEMENTATION-AUDIT.md` and `audit-2026-12-20/` retain a dated
+  inventory at `0b0470d`. The December 19 snapshot remains intact.
+- The matrix covers 798 IDs. 617 are marked complete across applicable
+  runtimes, 159 partial, zero unstarted, five deferred, 17 inapplicable.
+  The four newly implemented areas moved to partial. There are 91 IDs
+  without a direct test citation. The 63 accepted governance exceptions
+  remain explicit. A green suite does not promote a requirement.
+- YAML resolves Markdown streams, sparkline and bar charts, stock
+  item, row and cell renderers, inline themes, layouts and conditional
+  table rules in both hosts. All 35 component documents plus five
+  property probes validated and rendered on both CLIs. Six start empty
+  until they receive state. All 11 standalone examples produced content.
+  Use `--trust trusted` only after reviewing the command providers.
+  Arco agreed in all 2,496 cells in both capture modes. Pulso is a
+  real 25-frame capture. Ramo uses a real Git history in a sandbox.
+- `1e7841f` isolates normal VT output and handles backpressure.
+  `1ba2dce` adds opt-in native session capture, enabled on the live
+  POSIX YAML runner. Strict mode escalates. `859a280` prevents synchronous
+  sink re-entry. `bad87a1` gives the emergency handler its own descriptor.
+  AV-59 verifies the actual runner after the Quit button paints in both
+  modes. Keep the SIGTERM tests alongside the ordinary shutdown tests.
+  `c5334c3` disarms the watchdog before publishing crash diagnostics.
+- `02aeeb7` and `e096ac8` validate before publication, distinguish recording
+  setup from finalization, and order counters within each provider.
+  File 13's whole-stream wording still needs ratification. Upgrade
+  readers before writers. `aa84062` writes a digest over the object
+  with its digest field zeroed. Both readers accept the previous form.
+  `afc33fa` refuses native reconstruction before a tick can overflow the
+  signed scheduler, while stored mode retains unsigned ticks.
+- Native export observer lifetimes, Python writer pumping and teardown,
+  supervised job ordering, the polyglot stager, type checks, stale
+  renderer references and the Worker Forge example have regression
+  evidence in the register. AV-01 is a proven lifetime fix. The original
+  core dump was unavailable for forensic attribution.
+- AV-07 remains a wall-clock variance investigation. `3b4a7cf` avoids
+  eager full-frame copies and observer snapshots. `4070735` shares empty
+  Python cells and compares row spans. The register retains all 18
+  measurements, including two misses, with unchanged thresholds.
+  Do not treat one successful retry as universal release evidence.
+
+### Remaining boundaries
+
+CFG-021 resolves local directories with checked locks, typed parameters
+and explicit slots. There is no archive or network registry loader.
+RUN-024 installs the read-only POSIX `avui-host` with CLI and ANSI/VT
+enabled. The installed tests cover a controlling PTY, authorization,
+disconnect and parent loss. SER-025/026 use explicit capture and replay
+hooks for protocol sessions. A display-only CLI does not attach an
+external peer. PLG-025 covers seven native operations with repeated
+refusals. Other marked paths still need release evidence. Native
+Windows, macOS and optional adapter configurations require their own
+runs. See the inventory for the complete partial and deferred set.
+
+### Verification at this checkpoint
+
+- Linux static Debug, CLI + examples + ANSI/VT, optional adapters off.
+  The final run passed 2,624 core tests with the same two environment
+  skips as before, 123 ANSI/VT, all 19 example tests and three checks
+  on the installed host. Logs are in `repair-01/log/final10-*` and
+  `repair-01/log/final9-eg`. The earlier full VT result caught AV-59.
+  10 repeats of both termination modes and channel ownership passed.
+- Python 3.12 passed 4,067 tests, including all 30 polyglot cases,
+  with 19 platform/permission skips and one deprecation warning from
+  a test-side fork. Used `-W error::pytest.PytestUnraisableExceptionWarning`.
+  AV-54 (paused pipe at truncation) did not recur. After AV-60 separated
+  the stop/continue relay from pytest, both threaded reproductions, all
+  22 POSIX tests and the first 290 tests in collection order ran cleanly.
+  The full run preceded that final test-only change.
+- Ruff, API surfaces, generated references, all 35 component entries and
+  governance passed. The source and installed runners agree in the six
+  POSIX terminal cases in the external docs repository. Run the probe
+  from the AVUI checkout with `PYTHONPATH=python python/.venv/bin/python
+  /av/repos/docs/avui/audit-2026-12-20/terminal_probe.py`. The previous
+  installed binary failed this probe as expected. The current register
+  and verification notes are at docs commit `ec45f1b7`.
+
+## Handoff 2026-12-19 (late) — post Wave M (historical)
 
 Written at `b215af3` (Wave M docs fold-in). The DESIGN R0–R7 sections
 below carry their own detail; the Aug-dated reference sections further
