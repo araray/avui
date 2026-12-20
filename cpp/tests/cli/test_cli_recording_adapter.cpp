@@ -1348,13 +1348,38 @@ TEST(RecordingAdapterRunFlags, PluginDeclarationWithoutTrustIsAContentFault) {
                          &headless),
               recording::kExitContentFailure);
   });
-  EXPECT_NE(refused.err.find("avui: cannot finalize recording: cannot load"),
-            std::string::npos);
+  const CapturedOutput flagged = capture([&] {
+    EXPECT_EQ(run_run({"run", app.value.string(), "--record",
+                       target.value.string(), "--no-persist"}, &headless),
+              recording::kExitContentFailure);
+  });
+  EXPECT_EQ(flagged.err, refused.err);
+  EXPECT_EQ(flagged.out, refused.out);
+  EXPECT_NE(refused.err.find("avui: cannot load"), std::string::npos);
+  EXPECT_EQ(refused.err.find("cannot finalize recording"), std::string::npos);
   EXPECT_NE(refused.err.find("plugins.load"), std::string::npos);
   EXPECT_FALSE(std::filesystem::exists(target.value));
 }
 
 // ---------------------------------------------------------------------------
+TEST(RecordingAdapterRunFlags, MissingInputDoesNotImplicateTheWriter) {
+  const TempPath app{unique_temp("avui-missing-record-input", ".yaml")};
+  const TempPath target{unique_temp("avui-missing-record-input", ".json")};
+  const recording::RecordingRunner runner = &recording::headless_recording_runner;
+  const auto direct = capture([&] {
+    EXPECT_EQ(run_record({"record", app.value.string(), target.value.string()}, &runner),
+              recording::kExitUsageFailure);
+  });
+  const auto flagged = capture([&] {
+    EXPECT_EQ(run_run({"run", app.value.string(), "--record", target.value.string()}, &runner),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(direct.err, flagged.err);
+  EXPECT_NE(direct.err.find("cannot load"), std::string::npos);
+  EXPECT_EQ(direct.err.find("cannot write recording"), std::string::npos);
+  EXPECT_FALSE(std::filesystem::exists(target.value));
+}
+
 // Scratch hygiene: the TempPath/TempDir guards remove files on every exit path
 // ---------------------------------------------------------------------------
 

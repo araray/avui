@@ -89,6 +89,16 @@ RecordingRunner &installed_runner() {
   return runner;
 }
 
+// A rejected application has not started capture. Preserve the public
+// runner's exception categories, but keep load errors out of the writer
+// diagnostics shared by record and run --record.
+struct RecordingSetupError : RecordingError {
+  using RecordingError::RecordingError;
+};
+struct RecordingSetupIOError : RecordingIOError {
+  using RecordingIOError::RecordingIOError;
+};
+
 // Internal fault carrying a stable AVUI-CLI-003 exit category. The public
 // command entries convert it into the stderr diagnostic and the exit code;
 // nothing in this module terminates the process.
@@ -633,9 +643,9 @@ RecordingMetadata headless_record_run(const RecordInvocation &invocation) {
         "cannot load " + config_path.string() + ": " +
         first_error_diagnostic(loaded.source);
     if (loaded.source.environment_error) {
-      throw RecordingIOError(detail);
+      throw RecordingSetupIOError(detail);
     }
-    throw RecordingError(RecordingErrorCode::Malformed, detail);
+    throw RecordingSetupError(RecordingErrorCode::Malformed, detail);
   }
 
   // Optional code is discovered and compatibility-checked exactly like
@@ -697,8 +707,8 @@ RecordingMetadata headless_record_run(const RecordInvocation &invocation) {
                                   config_path, *loaded.source.document,
                                   host_config);
   } catch (const avui::cli::ThemeOverrideError &error) {
-    throw RecordingError(RecordingErrorCode::Malformed,
-                         "cannot select theme: " + std::string(error.what()));
+    throw RecordingSetupError(RecordingErrorCode::Malformed,
+                              "cannot select theme: " + std::string(error.what()));
   }
   avui::config::DeclarativeRuntimeHost host(*loaded.plan, backend, clock,
                                             host_config);
@@ -840,8 +850,14 @@ int record_main(const std::filesystem::path &config,
   RecordingMetadata metadata = [&]() -> RecordingMetadata {
     try {
       return runner(invocation);
+    } catch (const RecordingSetupIOError &error) {
+      usage_fault(error.what());
+    } catch (const RecordingSetupError &error) {
+      content_fault(error.what());
     } catch (const RecordingIOError &error) {
-      usage_fault("cannot write recording: " + std::string(error.what()));
+      const std::string message = error.what();
+      usage_fault(message.rfind("cannot write recording", 0) == 0
+                      ? message : "cannot write recording: " + message);
     } catch (const RecordingError &error) {
       content_fault("cannot finalize recording: " + std::string(error.what()));
     }

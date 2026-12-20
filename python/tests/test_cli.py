@@ -134,6 +134,27 @@ def faulting_host_stub(expected_exit: int) -> type:
     return Host
 
 
+def test_render_once_reports_widget_construction_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "invalid-color.yaml"
+    write_config(
+        config,
+        minimal_source(
+            """views:
+  main:
+    children:
+      - {type: label, id: title, text: Hello, style: {fg: red}}
+"""
+        ),
+    )
+    assert main(["run", str(config), "--trust", "trusted", "--render-once"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "widget 'title' at /views/main/children/0/style" in captured.err
+    assert "Traceback" not in captured.err
+
+
 @pytest.mark.parametrize("kind", ["app", "profiles", "lints"])
 def test_schema_emits_exact_published_artifact(
     kind: str, capsys: pytest.CaptureFixture[str]

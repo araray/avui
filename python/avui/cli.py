@@ -39,6 +39,7 @@ from .config import (
     LayoutSelectorError,
     PlainRenderError,
     RegistryValidationOptions,
+    RuntimeConstructionError,
     RuntimeHostConfig,
     RuntimeHostError,
     SecurityValidationOptions,
@@ -1665,6 +1666,16 @@ def _run(args: argparse.Namespace) -> int:
             )
             sys.stdout.write(frame + "\n")
             return 0
+        except RuntimeConstructionError as error:
+            # A validated declaration that cannot form a live widget is a
+            # content fault, like the native CLI's construction report: the
+            # widget id and object path stay visible through the error's
+            # own bounded single-line summary, and no traceback escapes.
+            _stderr_fault(
+                router,
+                translate("cli.run.construct_failed", reason=error.summary),
+            )
+            return 1
         except PlainRenderError as error:
             _stderr_fault(
                 router, translate("cli.run.render_failed", reason=str(error))
@@ -1744,7 +1755,11 @@ def _run(args: argparse.Namespace) -> int:
                 _write_recording_metadata(metadata, args.output_format)
         except RecordingIOError as error:
             _stderr_fault(
-                router, translate("cli.recording.write_failed", reason=str(error))
+                router,
+                translate(
+                    "cli.recording.write_failed",
+                    reason=str(error).removeprefix("cannot write recording: "),
+                ),
             )
             return 2
         except (RecordingError, OSError, UnicodeError) as error:
