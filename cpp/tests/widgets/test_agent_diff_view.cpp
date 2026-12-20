@@ -126,7 +126,7 @@ TEST(AgentDiffView, VirtualizesHunksFoldsContextAndAlignsBothModes) {
     limits.context_lines = 1;
     AgentDiffModel model(limits);
     std::ostringstream source;
-    source << "--- a/x\n+++ b/x\n";
+    source << "--- a/café\n+++ b/ação\n";
     for (int hunk = 0; hunk < 100; ++hunk) {
         source << "@@ -" << (hunk * 20 + 1) << ",10 +" << (hunk * 20 + 1)
                << ",10 @@\n";
@@ -138,6 +138,8 @@ TEST(AgentDiffView, VirtualizesHunksFoldsContextAndAlignsBothModes) {
     AgentDiffView view(config("diff"), model);
     EXPECT_EQ(view.materialized_hunks(), 3u);
     EXPECT_LE(view.materialized_rows(), 24u);
+    EXPECT_NE(view.inline_view().export_text().find("a/café → b/ação"),
+              std::string::npos);
     EXPECT_NE(view.inline_view().export_text().find("unchanged lines folded"),
               std::string::npos);
     EXPECT_TRUE(view.select_hunk(50));

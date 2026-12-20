@@ -22,7 +22,7 @@ constexpr std::size_t kMaximumProjectionHunks = 25;
 constexpr std::size_t kMaximumProjectionLines = 50000;
 constexpr std::size_t kMaximumContextLines = 1000;
 constexpr std::size_t kMaximumIdentityBytes = 4096;
-constexpr std::string_view kTruncatedMarker = "â¦ [line truncated]";
+constexpr std::string_view kTruncatedMarker = "… [line truncated]";
 
 WidgetConfig child_config(std::string id, std::string role) {
     WidgetConfig config;
@@ -79,16 +79,17 @@ std::string path_from_header(std::string_view line) {
     return text::sanitize(line);
 }
 
-std::string grapheme_prefix(std::string_view value, std::size_t count) {
-    const auto clusters = text::grapheme_clusters(value);
-    if (count >= clusters.size()) {
-        return std::string(value);
+// The retention budget counts UTF-8 bytes. Never split a grapheme,
+// including when only a prefix of the truncation marker fits.
+std::string bounded_prefix(std::string_view value, std::size_t budget) {
+    std::size_t end = 0;
+    for (const auto& cluster : text::grapheme_clusters(value)) {
+        if (cluster.byte_offset + cluster.byte_length > budget) {
+            break;
+        }
+        end = cluster.byte_offset + cluster.byte_length;
     }
-    if (count == 0) {
-        return {};
-    }
-    const auto& last = clusters[count - 1];
-    return std::string(value.substr(0, last.byte_offset + last.byte_length));
+    return std::string(value.substr(0, end));
 }
 
 std::pair<DiffChangedSpan, DiffChangedSpan>
@@ -129,7 +130,7 @@ std::string line_marker(DiffLineKind kind) {
     case DiffLineKind::Metadata:
         return "\\";
     case DiffLineKind::Fold:
-        return "â¦";
+        return "…";
     }
     return " ";
 }
@@ -245,24 +246,12 @@ AgentDiffModel::bounded_line(std::string_view value) const {
     if (safe.size() <= config_.max_line_bytes) {
         return {safe, false};
     }
-    const std::size_t marker_size = kTruncatedMarker.size();
-    const std::size_t maximum = config_.max_line_bytes > marker_size
-                                    ? config_.max_line_bytes - marker_size
-                                    : 0;
-    std::string selected = grapheme_prefix(safe, maximum);
-    while (selected.size() > maximum) {
-        const auto clusters = text::grapheme_clusters(selected);
-        if (clusters.empty()) {
-            selected.clear();
-            break;
-        }
-        selected.resize(clusters.back().byte_offset);
+    if (config_.max_line_bytes < kTruncatedMarker.size()) {
+        return {bounded_prefix(kTruncatedMarker, config_.max_line_bytes), true};
     }
-    if (config_.max_line_bytes >= marker_size) {
-        selected += kTruncatedMarker;
-    } else {
-        selected = grapheme_prefix(kTruncatedMarker, config_.max_line_bytes);
-    }
+    auto selected = bounded_prefix(
+        safe, config_.max_line_bytes - kTruncatedMarker.size());
+    selected += kTruncatedMarker;
     return {std::move(selected), true};
 }
 
@@ -804,7 +793,7 @@ void AgentDiffView::project_inline(
               std::to_string(model_.total_hunks()),
           "position", {}});
     for (const DiffHunk* hunk : hunks) {
-        if (!push({hunk->old_path + " â " + hunk->new_path, "file", {}}) ||
+        if (!push({hunk->old_path + " → " + hunk->new_path, "file", {}}) ||
             !push({hunk->header, hunk->id == model_.hunk(current_hunk_)->id
                                      ? "hunk-current"
                                      : "hunk",
@@ -833,7 +822,7 @@ void AgentDiffView::project_inline(
         }
     }
     if (rows.size() == model_.config().max_projection_lines && !rows.empty()) {
-        rows.back() = {"â¦ projection clipped", "truncated", {}};
+        rows.back() = {"… projection clipped", "truncated", {}};
     }
     materialized_rows_ = rows.size();
     assign_projection(*inline_, rows);
@@ -940,8 +929,8 @@ void AgentDiffView::project_side_by_side(
     }
     if (old_rows.size() == model_.config().max_projection_lines &&
         !old_rows.empty()) {
-        old_rows.back() = {"â¦ projection clipped", "truncated", {}};
-        new_rows.back() = {"â¦ projection clipped", "truncated", {}};
+        old_rows.back() = {"… projection clipped", "truncated", {}};
+        new_rows.back() = {"… projection clipped", "truncated", {}};
     }
     materialized_rows_ = old_rows.size();
     assign_projection(*old_, old_rows);

@@ -109,17 +109,17 @@ WidgetConfig child_config(std::string id, std::string type, std::string role) {
 
 std::vector<data::ColumnMeta> inspector_columns() {
   return {
-      {"call_id", "string", "fixed(12)", true, true, "Call"},
-      {"tool", "string", "fixed(14)", true, true, "Tool"},
-      {"command", "string", "fixed(22)", true, true, "Command"},
-      {"status", "string", "fixed(10)", true, true, "Status"},
-      {"duration", "string", "fixed(10)", true, false, "Duration"},
+      {"call_id", "string", "auto", true, true, "Call"},
+      {"tool", "string", "auto", true, true, "Tool"},
+      {"command", "string", "auto", true, true, "Command"},
+      {"status", "string", "auto", true, true, "Status"},
+      {"duration", "string", "auto", true, false, "Duration"},
       {"arguments", "string", "auto", false, true, "Arguments"},
       {"stdout", "string", "auto", false, true, "Stdout"},
       {"stderr", "string", "auto", false, true, "Stderr"},
       {"result", "string", "auto", false, true, "Result"},
       {"error", "string", "auto", false, true, "Error"},
-      {"trace", "string", "fixed(16)", true, true, "Trace"},
+      {"trace", "string", "auto", true, true, "Trace"},
   };
 }
 

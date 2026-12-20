@@ -141,6 +141,12 @@ TEST(AgentToolInspector, CommandsRecheckCapabilitiesAndDetailIsBounded) {
   AgentToolInspector &mounted =
       static_cast<AgentToolInspector &>(tree.mount_root(std::move(owner)));
   queue.drain();
+  auto *table = dynamic_cast<Table *>(mounted.child(0));
+  ASSERT_NE(table, nullptr);
+  ASSERT_EQ(table->columns().size(), 11u);
+  for (const auto &column : table->columns()) {
+    EXPECT_EQ(column.width.kind, layout::Length::auto_().kind) << column.key;
+  }
   commands::CommandContext context;
   context.target = &mounted;
 
