@@ -125,12 +125,13 @@ construction plan, control enablement, and the current implementation
 capability profile. JSON schema `avui.inspect/v1`. Never executes the
 document.
 
-### `avui explain-layout CONFIG [--widget SELECTOR]`
+### `avui explain-layout CONFIG [--view ID] [--widget SELECTOR]`
 
 Try `avui explain-layout examples/declarative/farol.yaml --widget '.meter'`.
 This selects the CPU, RAM and disk gauges. Ancestors remain in the
 output to explain the layout. Filter JSON on `selected: true` to
-count just the matches. The report covers the first view. See the
+count just the matches. The first view is the default. To measure the return button, run
+`avui explain-layout examples/declarative/studio/travessia.yaml --view return --widget '#voltar'`. See the
 [selector examples](yaml-gallery.md#select-widgets-by-tag) for compound
 and descendant queries.
 

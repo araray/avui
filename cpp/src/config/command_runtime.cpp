@@ -9,6 +9,7 @@
 
 #include <avui/core/state.hpp>
 #include <avui/input/keys.hpp>
+#include <avui/style/selector.hpp>
 #include <avui/text/sanitize.hpp>
 
 namespace avui::config {
@@ -141,6 +142,30 @@ commands::ContextPredicate compile_when(std::string_view expression,
   if (commands::ContextPredicate predicate = state_predicate(expression)) {
     std::tie(dimension, value) = exclusive_state(expression);
     return predicate;
+  }
+  // Dot and hash introduce theme selectors. Unprefixed expressions retain
+  // the focused tag query grammar, including comma conjunctions.
+  const auto first = expression.find_first_not_of(" \t\r\n");
+  if (first != std::string_view::npos &&
+      (expression[first] == '.' || expression[first] == '#')) {
+    auto style = avui::style::compile_selector(expression, services.tag_types);
+    for (const auto &diagnostic : style.diagnostics) {
+      if (diagnostic.severity == tags::DiagSeverity::Error) {
+        fail({}, path, diagnostic.message);
+      }
+      if (services.diagnostic_sink) {
+        services.diagnostic_sink(diagnostic.code + ": " + diagnostic.message);
+      }
+    }
+    if (!style.ok()) {
+      fail({}, path, "invalid focused selector");
+    }
+    auto selector = std::make_shared<avui::style::StyleSelector>(
+        std::move(*style.selector));
+    return [selector](const commands::KeyContext &context) {
+      const auto *target = dynamic_cast<const tags::TaggableNode *>(context.focused);
+      return target != nullptr && selector->matches(*target);
+    };
   }
   tags::CompileResult compiled =
       tags::compile_widget_targeting(expression, services.tag_types);

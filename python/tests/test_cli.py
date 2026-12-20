@@ -1396,6 +1396,27 @@ def test_live_fatal_report_is_written_only_after_host_cleanup(
     assert report["recentEvents"][-1]["summary"] == "bounded diagnostic"
 
 
+@pytest.mark.parametrize("native", [False, True], ids=["python", "native"])
+def test_explain_layout_selects_a_named_view(native: bool) -> None:
+    runner = ROOT / "build/cpp/avui-run"
+    if native and not runner.is_file():
+        pytest.skip("native declarative runner was not built")
+    command = [str(runner)] if native else [sys.executable, "-m", "avui"]
+    config = ROOT / "examples/declarative/studio/travessia.yaml"
+    args = [*command, "explain-layout", str(config), "--widget", "#voltar", "--format", "json"]
+    for view in ("main", "missing", "return"):
+        result = subprocess.run(
+            [*args, "--view", view], text=True, capture_output=True, timeout=30
+        )
+        assert result.returncode == (0 if view == "return" else 1), result.stderr
+        if view == "return":
+            report = json.loads(result.stdout)
+            assert report["view"] == view
+            assert '"voltar"' in json.dumps(report["roots"])
+        else:
+            assert "Traceback" not in result.stderr
+
+
 # Covers AVUI-CFG-030: explain-layout reports the stable JSON derivation
 # (avui.layout-explanation/v1) from the file alone, never executing
 # providers or constructing the live host.

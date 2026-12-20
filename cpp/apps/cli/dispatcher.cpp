@@ -78,7 +78,7 @@ void print_usage(std::ostream &stream) {
          "(sections, references,\n"
       << "                           provenance, graphs, control "
          "enablement)\n"
-      << "  explain-layout CONFIG [--widget SELECTOR]\n"
+      << "  explain-layout CONFIG [--view ID] [--widget SELECTOR]\n"
       << "                           emit the layout derivation\n"
       << "  doctor                   diagnose the environment "
          "(read-only)\n"
@@ -495,10 +495,10 @@ int explain_layout_command(int argc, char **argv) {
     const std::optional<std::string> attached = attached_value(argument, name);
     if (name == "--help") {
       help = true;
-    } else if (name == "--widget") {
-      (void)take_value(index, argc, argv, name);
+    } else if (name == "--widget" || name == "--view") {
+      if (!attached) (void)take_value(index, argc, argv, name);
     } else if (name == "--format") {
-      (void)parse_format(take_value(index, argc, argv, name));
+      (void)parse_format(attached ? *attached : take_value(index, argc, argv, name));
     } else if (is_global_flag(name)) {
       scan_global_flag(index, argc, argv, name, attached, global);
     } else {
@@ -506,7 +506,7 @@ int explain_layout_command(int argc, char **argv) {
           "cli.dispatch.unknown_option_accepted",
           {{"option", Argument::text(name)},
            {"command", Argument::text("explain-layout")},
-           {"accepted", Argument::text("--widget, --format")}}));
+           {"accepted", Argument::text("--view, --widget, --format")}}));
     }
   }
   if (help) {

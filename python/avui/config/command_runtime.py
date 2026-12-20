@@ -20,6 +20,7 @@ from avui.commands import (
 from avui.core import Availability, Enablement, Visibility
 from avui.errors import ConfigurationError
 from avui.input import parse_key_chord
+from avui.style import compile_selector
 from avui.tags import (
     DiagnosticSeverity,
     TaggableNode,
@@ -234,6 +235,24 @@ def _compile_when(
     predicate, dimension, value = _state_predicate(expression)
     if predicate is not None:
         return predicate, dimension, value
+    # Preserve the focused tag query grammar (including comma conjunctions).
+    # A leading dot or hash explicitly selects the theme selector grammar.
+    if expression.lstrip().startswith((".", "#")):
+        result = compile_selector(expression, services.tag_types)
+        selector = result.selector
+        if selector is None:
+            _fail("", object_path, result.diagnostics[0].message)
+        if services.diagnostic_sink is not None:
+            for diagnostic in result.diagnostics:
+                services.diagnostic_sink(f"{diagnostic.code}: {diagnostic.message}")
+
+        def style_matches(context: KeyContext) -> bool:
+            return isinstance(context.focused, TaggableNode) and selector.matches(
+                context.focused
+            )
+
+        return style_matches, "", ""
+
     compiled = compile_widget_targeting(expression, services.tag_types)
     for diagnostic in compiled.diagnostics:
         if diagnostic.severity is DiagnosticSeverity.ERROR:

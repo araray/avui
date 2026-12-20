@@ -85,6 +85,29 @@ def test_constructs_aliases_and_keymaps_for_every_example() -> None:
         assert selected is None
 
 
+@pytest.mark.parametrize("expression", ["ticket,gate", ".ticket.gate", "#embarcar"])
+def test_focused_gate_is_inactive_on_the_bike(expression: str) -> None:
+    plan = plan_at(EXAMPLES / "declarative/studio/travessia.yaml")
+    plan.value["declarations"]["keymaps"][2]["when"] = expression
+    application = Application(plan.value["application"]["id"], VirtualClock())
+    commands, keymap, services = command_services(application, plan)
+    assert commands.register_command("view.next", "Activate next View")
+    assert commands.register_command("form.toggle", "Toggle form value")
+    graph = instantiate_command_graph(plan, services)
+    try:
+        assert services.widgets is not None
+        for widget_id in ("embarcar", "bike"):
+            widget = services.widgets.find(widget_id)
+            assert widget is not None
+            binding = keymap.effective(parse_key_chord("Ctrl+G"), KeyContext(focused=widget))
+            if widget_id == "embarcar":
+                assert binding is not None and binding.command == "cross"
+            else:
+                assert binding is None
+    finally:
+        graph.close()
+
+
 def test_widget_target_alias_resolves_the_live_widget() -> None:
     plan = plan_at(EXAMPLES / "hello.yaml")
     plan.value["declarations"]["commands"]["quit"] = {

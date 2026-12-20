@@ -1985,7 +1985,9 @@ def _explain_layout(args: argparse.Namespace) -> int:
         _write_diagnostics(result, args.config, sys.stderr, router)
         return _exit_code(result)
     try:
-        report = build_layout_explanation(result.plan, args.config, args.widget)
+        report = build_layout_explanation(
+            result.plan, args.config, args.widget, view_id=args.view
+        )
         if args.output_format == "json":
             json.dump(report, sys.stdout, ensure_ascii=False, indent=2)
             sys.stdout.write("\n")
@@ -1994,7 +1996,7 @@ def _explain_layout(args: argparse.Namespace) -> int:
     except LayoutSelectorError as error:
         _stderr_fault(router, str(error))
         return 2
-    except (LayoutContentError, LayoutExplanationError) as error:
+    except (LayoutContentError, LayoutExplanationError, RuntimeConstructionError) as error:
         _stderr_fault(router, str(error))
         return 1
     except (OSError, UnicodeError) as error:
@@ -2152,6 +2154,7 @@ def _add_run_flags(
 
 def _add_explain_layout_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("config", type=Path)
+    parser.add_argument("--view", metavar="ID")
     parser.add_argument("--widget")
     parser.add_argument(
         "--format", dest="output_format", choices=("text", "json"), default="text"

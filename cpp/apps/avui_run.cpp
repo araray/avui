@@ -87,6 +87,7 @@ struct Options {
   std::optional<std::filesystem::path> diagnostics_export;
   std::optional<ColorLevel> colors;
   std::optional<OutputFormat> format;
+  std::optional<std::string> layout_view;
   std::optional<std::string> widget_selector;
   std::vector<std::filesystem::path> plugin_paths;
   RunnerMode mode = RunnerMode::Run;
@@ -115,7 +116,7 @@ void print_usage(std::ostream &stream) {
             " [--crash-report PATH] [--export-diagnostics PATH]\n"
             "       avui-run --reset-terminal\n"
             "       avui-run CONFIG --explain-layout "
-            "[--widget SELECTOR] [--format {text,json}]\n"
+            "[--view ID] [--widget SELECTOR] [--format {text,json}]\n"
             "       avui-run --doctor [--plugin-path PATH]... "
             "[--format {text,json}]\n";
 }
@@ -294,6 +295,8 @@ Options parse_options(int argc, char **argv) {
       } else if (name == "--format") {
         options.format =
             parse_format(take_value(index, argc, argv, name, attached));
+      } else if (name == "--view") {
+        options.layout_view = take_value(index, argc, argv, name, attached);
       } else if (name == "--widget") {
         options.widget_selector = take_value(index, argc, argv, name, attached);
       } else if (name == "--plugin-path") {
@@ -327,6 +330,10 @@ Options parse_options(int argc, char **argv) {
         options.mode != RunnerMode::ResetTerminal && options.config.empty()) {
       throw UsageError(translate("cli.run.config_required"));
     }
+  }
+  if (options.layout_view &&
+      (options.mode != RunnerMode::ExplainLayout || options.layout_view->empty())) {
+    throw UsageError("--view requires explain-layout and a non-empty view id");
   }
   if (options.mode == RunnerMode::Run &&
       (options.format.has_value() || options.widget_selector.has_value())) {
@@ -994,6 +1001,7 @@ int run(const Options &options) {
   }
   avui::SystemClock clock;
   avui::config::RuntimeHostConfig host_config;
+  host_config.view_id = options.layout_view.value_or("");
   host_config.target_fps = options.fps;
   host_config.activate_providers = !explain_layout && !render_once;
   host_config.force_ascii = options.ascii;

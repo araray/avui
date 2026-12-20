@@ -139,8 +139,10 @@ def build_layout_explanation(
     config: Path | str,
     selector: str | None = None,
     viewport: Size = Size(80, 24),
+    *,
+    view_id: str | None = None,
 ) -> dict[str, Any]:
-    """Construct and lay out the first planned view without runtime I/O."""
+    """Lay out one named view without runtime I/O, defaulting to the first."""
 
     if not isinstance(plan, ConstructionPlan):
         raise TypeError("layout explanation requires a ConstructionPlan")
@@ -157,7 +159,11 @@ def build_layout_explanation(
     forest = instantiate_widget_forest(plan, models=graph.registry)
     if not forest.views:
         raise LayoutContentError("layout explanation has no planned views")
-    view = forest.views[0]
+    if view_id == "":
+        raise LayoutSelectorError("--view requires a non-empty view id")
+    view = next((v for v in forest.views if view_id is None or v.id == view_id), None)
+    if view is None:
+        raise LayoutContentError(f"selected view {view_id!r} does not exist")
     if not view.roots:
         raise LayoutContentError("layout explanation contains no laid-out widgets")
     selected = _select_widgets(selector, forest)
