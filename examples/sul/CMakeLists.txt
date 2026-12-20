@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(sul LANGUAGES CXX)
+find_package(AVUI CONFIG REQUIRED COMPONENTS core terminal)
+add_executable(sul sul.cpp)
+target_compile_features(sul PRIVATE cxx_std_17)
+target_compile_definitions(sul PRIVATE SUL_BOOK="${CMAKE_CURRENT_SOURCE_DIR}/art.json")
+target_link_libraries(sul PRIVATE AVUI::terminal AVUI::core)
