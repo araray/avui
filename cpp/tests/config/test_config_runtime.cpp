@@ -334,7 +334,7 @@ views:
     EXPECT_FALSE(canvas->focusable());
     EXPECT_EQ(canvas->properties().property_names(),
               (std::vector<std::string>{"animated_loading", "renderer",
-                                         "spinner"}));
+                                         "series", "spinner"}));
 }
 
 TEST(ConfigRuntime, ConstructsDialogBodySubtreeThroughItsNamedRelation) {

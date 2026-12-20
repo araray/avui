@@ -13723,6 +13723,14 @@
             },
             "kind": "positional-or-keyword",
             "name": "part_styles"
+          },
+          {
+            "annotation": "tuple[float, ...]",
+            "default": {
+              "tuple": []
+            },
+            "kind": "positional-or-keyword",
+            "name": "series"
           }
         ],
         "return": "None"

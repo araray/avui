@@ -495,7 +495,7 @@ Call signatures include keyword-only markers and defaults. Source links lead to 
 - `avui.widgets.CallbackComposerExternalEditor(callback: Callable[[str], str | None]) -> None` — class (provisional) [source](../../python/avui/widgets/agent_composer.py)
 - `avui.widgets.CanvasMeasureCallback` — value (provisional) [source](../../python/avui/widgets/canvas_widget.py)
 - `avui.widgets.CanvasPaintCallback` — value (provisional) [source](../../python/avui/widgets/canvas_widget.py)
-- `avui.widgets.CanvasRenderContext(size: Size, style: Style, part_styles: Mapping[str, Style] = <factory>) -> None` — class (provisional) [source](../../python/avui/widgets/canvas_widget.py)
+- `avui.widgets.CanvasRenderContext(size: Size, style: Style, part_styles: Mapping[str, Style] = <factory>, series: tuple[float, ...] = ()) -> None` — class (provisional) [source](../../python/avui/widgets/canvas_widget.py)
 - `avui.widgets.CanvasRendererMetadata(style_parts: Sequence[str] = <factory>, semantic_role: str = 'img', accessible_name: str = '', accessible_value: str = '') -> None` — class (provisional) [source](../../python/avui/widgets/canvas_widget.py)
 - `avui.widgets.CanvasRendererRegistration(name: str, origin: str, paint: CanvasPaintCallback | None = None, measure: CanvasMeasureCallback | None = None, metadata: CanvasRendererMetadata = <factory>, override_existing: bool = False) -> None` — class (provisional) [source](../../python/avui/widgets/canvas_widget.py)
 - `avui.widgets.CanvasRendererRegistrationResult(ok: bool = False, diagnostic: str = '') -> None` — class (provisional) [source](../../python/avui/widgets/canvas_widget.py)

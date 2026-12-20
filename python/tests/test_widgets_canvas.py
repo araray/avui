@@ -232,6 +232,33 @@ def test_canvas_resolves_named_renderer_and_paints_in_local_coordinates() -> Non
     assert widget.inspect()["renderer_origin"] == "plugin:charts"
 
 
+def test_builtin_charts_clip_normalize_and_respect_application_overrides() -> None:
+    renderers = CanvasRendererRegistry()
+    widget = CanvasWidget(WidgetConfig("chart"))
+    widget.set_renderer("sparkline")
+    tree, _, diagnostics = _mount(widget, renderers)
+    assert widget.properties.assign_config("series", [99, -1e308, 0, 1e308])
+    widget.arrange(Rect.from_xywh(1, 0, 3, 2))
+    output = Canvas(Size(5, 2))
+    painter = Painter(output, output.bounds, PainterMode.STRICT)
+    widget.paint(painter)
+    assert "".join(output.cell(Point(i, 0)).grapheme for i in range(5)) == " ▁▅█ "
+    assert widget.inspect()["renderer_origin"] == "core"
+    widget.set_renderer("bar-chart-ascii")
+    widget.paint(painter)
+    assert output.cell(Point(1, 1)).grapheme == "#"
+    assert output.cell(Point(3, 0)).grapheme == "#"
+    assert painter.dropped_writes == 0
+    for invalid in ([True, 3], [float("inf")], [0] * 1025):
+        with pytest.raises(PropertyError):
+            widget.properties.assign_config("series", invalid)
+    assert renderers.add(_renderer("sparkline", "app:custom")).ok
+    widget.set_renderer("sparkline")
+    assert widget.inspect()["renderer_origin"] == "app:custom"
+    assert tree.canvas_renderer_registry is renderers
+    assert diagnostics == []
+
+
 def test_canvas_missing_renderer_is_visible_diagnosed_and_never_imported() -> None:
     renderers = CanvasRendererRegistry()
     widget = CanvasWidget(WidgetConfig("missing"))
@@ -290,6 +317,7 @@ def test_canvas_in_code_callback_is_runtime_only_immutable_and_idempotent() -> N
     assert widget.properties.property_names == (
         "animated_loading",
         "renderer",
+        "series",
         "spinner",
     )
     renderer = widget.properties.find("renderer")

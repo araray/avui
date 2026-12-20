@@ -157,6 +157,33 @@ TEST_F(CanvasFixture, ResolvesNamedRendererAndPaintsInLocalCoordinates) {
     EXPECT_EQ(inspected["accessibility"]["value"], "42 per second");
 }
 
+TEST_F(CanvasFixture, BuiltinChartsClipNormalizeAndRespectApplicationOverrides) {
+    auto owner = std::make_unique<CanvasWidget>(config("chart"));
+    owner->set_renderer("sparkline");
+    CanvasWidget& widget = mount(std::move(owner));
+    ASSERT_TRUE(widget.properties().assign_config("series", {99, -1e308, 0, 1e308}));
+    layout::LayoutContext layout;
+    widget.arrange(layout, Rect{1, 0, 3, 2});
+    Canvas output{Size{5, 2}};
+    Painter painter{output, Rect{0, 0, 5, 2}, PainterMode::Strict};
+    widget.paint(painter);
+    EXPECT_EQ(output.cell(Point{1, 0}).grapheme, "▁");
+    EXPECT_EQ(output.cell(Point{2, 0}).grapheme, "▅");
+    EXPECT_EQ(output.cell(Point{3, 0}).grapheme, "█");
+    EXPECT_EQ(output.cell(Point{4, 0}), Cell::blank());
+    EXPECT_EQ(widget.inspect()["renderer_origin"], "core");
+
+    widget.set_renderer("bar-chart-ascii");
+    widget.paint(painter);
+    EXPECT_EQ(output.cell(Point{1, 1}).grapheme, "#");
+    EXPECT_EQ(output.cell(Point{3, 0}).grapheme, "#");
+    EXPECT_EQ(painter.dropped_writes(), 0u);
+    EXPECT_THROW(widget.properties().assign_config("series", {true, 3}), PropertyError);
+    ASSERT_TRUE(renderers.add(renderer("sparkline", "app:custom")).ok);
+    widget.set_renderer("sparkline");
+    EXPECT_EQ(widget.inspect()["renderer_origin"], "app:custom");
+}
+
 TEST_F(CanvasFixture, MissingRendererIsVisibleDiagnosedAndNeverImported) {
     auto owner = std::make_unique<CanvasWidget>(config("missing"));
     owner->set_renderer("not-registered");
@@ -210,7 +237,7 @@ TEST(CanvasWidget, InCodeCallbackIsNotSerializedAndPaintIsIdempotent) {
 
     ASSERT_EQ(widget.properties().property_names(),
               (std::vector<std::string>{"animated_loading", "renderer",
-                                         "spinner"}));
+                                         "series", "spinner"}));
     const PropertyBase* property = widget.properties().find("renderer");
     ASSERT_NE(property, nullptr);
     EXPECT_TRUE(property->config_eligible());

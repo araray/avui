@@ -2,6 +2,7 @@
 #include <avui/widgets/canvas_widget.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <utility>
 
@@ -11,6 +12,74 @@
 
 namespace avui::widgets {
 namespace {
+
+constexpr std::size_t kSeriesLimit = 1024;
+
+void draw_series(Painter& surface, const CanvasRenderContext& context,
+                 bool bars, bool ascii) {
+    if (context.size.width <= 0 || context.size.height <= 0) {
+        return;
+    }
+    const auto width = static_cast<std::size_t>(context.size.width);
+    const auto& series = context.series;
+    if (series.empty()) {
+        surface.write_text(Point{}, std::string("(no data)").substr(0, width),
+                           context.style);
+        return;
+    }
+    // Scale only the visible window. Divide before subtracting to keep
+    // opposite-sign, near-DBL_MAX endpoints finite.
+    const auto count = std::min(width, series.size());
+    const auto first = series.end() - static_cast<std::ptrdiff_t>(count);
+    const auto range = std::minmax_element(first, series.end());
+    const double scale = std::max(std::abs(*range.first), std::abs(*range.second));
+    const double low = scale ? *range.first / scale : 0;
+    const double high = scale ? *range.second / scale : 0;
+    constexpr const char* blocks[] = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
+    constexpr const char* plain[] = {".", ":", "-", "=", "+", "*", "#", "%"};
+    const Style& plot = context.part_styles.at("plot");
+    for (std::size_t i = 0; i < count; ++i) {
+        const double level = high == low ? 0.5 :
+            std::clamp((first[i] / scale - low) / (high - low), 0.0, 1.0);
+        const auto x = static_cast<int>(i);
+        if (bars) {
+            const auto height = 1 + static_cast<int>(
+                level * (context.size.height - 1) + 0.5);
+            for (int y = context.size.height - height; y < context.size.height; ++y) {
+                surface.put(Point{x, y}, ascii ? "#" : "█", 1, plot);
+            }
+        } else {
+            const int step = static_cast<int>(level * 7 + 0.5);
+            surface.put(Point{x, 0}, ascii ? plain[step] : blocks[step], 1, plot);
+        }
+    }
+}
+
+CanvasRendererRegistry& chart_renderers() {
+    static CanvasRendererRegistry registry = [] {
+        CanvasRendererRegistry result;
+        for (const bool bars : {false, true}) {
+            for (const bool ascii : {false, true}) {
+                CanvasRendererRegistration entry;
+                entry.name = bars ? "bar-chart" : "sparkline";
+                if (ascii) {
+                    entry.name += "-ascii";
+                }
+                entry.origin = "core";
+                entry.metadata = {{"plot"}, "chart", bars ? "Bar chart" : "Sparkline", ""};
+                entry.paint = [bars, ascii](Painter& surface,
+                                            const CanvasRenderContext& context) {
+                    draw_series(surface, context, bars, ascii);
+                };
+                if (!result.add(std::move(entry)).ok) {
+                    throw std::logic_error("invalid built-in chart renderer");
+                }
+            }
+        }
+        return result;
+    }();
+    return registry;
+}
 
 bool valid_metadata_name(std::string_view value) {
     if (value.empty() || value.size() > kMaxCanvasRendererName) {
@@ -151,6 +220,22 @@ CanvasWidget::CanvasWidget(WidgetConfig config)
           };
           declaration.config_eligible = true;
           return declaration;
+      }()),
+      series_(&properties(), "series", [] {
+          PropertyDeclaration<nlohmann::json> declaration;
+          declaration.initial = nlohmann::json::array();
+          declaration.config_eligible = true;
+          declaration.invalidation = InvalidationClass::Paint;
+          declaration.normalize = [](const nlohmann::json& value) {
+              if (!value.is_array() || value.size() > kSeriesLimit ||
+                  !std::all_of(value.begin(), value.end(), [](const nlohmann::json& n) {
+                      return n.is_number() && std::isfinite(n.get<double>());
+                  })) {
+                  throw PropertyError("canvas.series: expected up to 1024 finite numbers");
+              }
+              return value;
+          };
+          return declaration;
       }()) {
     renderer_.add_observer(
         [this](const std::string&, const std::string& next) {
@@ -216,12 +301,15 @@ void CanvasWidget::resolve_renderer() {
                                           : PresentationState::Unavailable);
         return;
     }
-    if (registry_ == nullptr) {
+    registered_ = registry_ ? registry_->lookup(renderer_.get()) : nullptr;
+    if (!registered_ && tree()) {
+        registered_ = chart_renderers().lookup(renderer_.get());
+    }
+    if (!registered_ && registry_ == nullptr) {
         resolution_error_ = "renderer registry is unavailable";
         set_presentation_state(PresentationState::Unavailable);
         return;
     }
-    registered_ = registry_->lookup(renderer_.get());
     if (registered_ == nullptr) {
         resolution_error_ = "unknown renderer '" + renderer_.get() + "'";
         set_presentation_state(PresentationState::Error,
@@ -278,6 +366,7 @@ void CanvasWidget::paint_content(Painter& painter) const {
     CanvasRenderContext context;
     context.size = content_rect().size;
     context.style = resolved_style();
+    context.series = series_.get().get<std::vector<double>>();
     if (const CanvasRendererMetadata* metadata = active_metadata()) {
         for (const std::string& part : metadata->style_parts) {
             context.part_styles.emplace(part, resolved_part_style(part));

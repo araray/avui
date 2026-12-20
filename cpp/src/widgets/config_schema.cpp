@@ -391,7 +391,10 @@ json canvas_schema() {
           bindable({{"type", "string"},
                     {"minLength", 1},
                     {"maxLength", 128},
-                    {"pattern", "^[a-z0-9]+(-[a-z0-9]+)*$"}})}});
+                    {"pattern", "^[a-z0-9]+(-[a-z0-9]+)*$"}})},
+         {"series", bindable(defaulted(
+             {{"type", "array"}, {"items", {{"type", "number"}}},
+              {"maxItems", 1024}}, json::array()))}});
     // Declarative Canvas instances cannot carry callbacks; a registered name
     // is therefore mandatory even though in-code CanvasWidget instances may
     // install a callback directly.

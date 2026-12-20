@@ -25,6 +25,8 @@ struct CanvasRenderContext {
     Size size;
     Style style;
     std::map<std::string, Style> part_styles;
+    // Snapshot of the widget's bounded numeric input (oldest first).
+    std::vector<double> series;
 };
 
 using CanvasPaintCallback =
@@ -96,6 +98,7 @@ class CanvasWidget final : public DataWidget {
     void diagnose(std::string message) const;
 
     Property<std::string> renderer_;
+    Property<nlohmann::json> series_;
     CanvasPaintCallback code_paint_;
     CanvasMeasureCallback code_measure_;
     CanvasRendererMetadata code_metadata_;

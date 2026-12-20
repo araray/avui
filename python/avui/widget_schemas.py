@@ -370,7 +370,13 @@ def _canvas_schema() -> dict[str, Any]:
                     "maxLength": 128,
                     "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
                 }
-            )
+            ),
+            "series": _bindable(
+                _defaulted(
+                    {"type": "array", "items": {"type": "number"}, "maxItems": 1024},
+                    [],
+                )
+            ),
         },
     )
     schema["required"].append("renderer")

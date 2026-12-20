@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from math import isfinite
 from types import MappingProxyType
 
-from avui.core import Size
+from avui.core import Point, Size
 from avui.errors import ArgumentError
 from avui.layout import LayoutContext
 from avui.render import Painter, Style
@@ -220,6 +221,24 @@ def _bounded_part_styles(value: Mapping[str, Style]) -> Mapping[str, Style]:
     return MappingProxyType(owned)
 
 
+def _normalize_series(values: Sequence[object]) -> list[float]:
+    error = "canvas.series: expected up to 1024 finite numbers"
+    if not isinstance(values, (list, tuple)) or len(values) > 1024:
+        raise PropertyError(error)
+    result: list[float] = []
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise PropertyError(error)
+        try:
+            number = float(value)
+        except OverflowError as exc:
+            raise PropertyError(error) from exc
+        if not isfinite(number):
+            raise PropertyError(error)
+        result.append(number)
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class CanvasRenderContext:
     """Immutable style and geometry state exposed to a Canvas renderer."""
@@ -227,6 +246,7 @@ class CanvasRenderContext:
     size: Size
     style: Style
     part_styles: Mapping[str, Style] = field(default_factory=dict)
+    series: tuple[float, ...] = ()
 
     def __post_init__(self) -> None:
         source = "avui.widgets.CanvasRenderContext"
@@ -243,6 +263,7 @@ class CanvasRenderContext:
                 source,
             )
         object.__setattr__(self, "part_styles", _bounded_part_styles(self.part_styles))
+        object.__setattr__(self, "series", tuple(_normalize_series(self.series)))
 
 
 CanvasPaintCallback = Callable[[Painter, CanvasRenderContext], None]
@@ -508,6 +529,48 @@ class CanvasRendererRegistry:
         return len(self._renderers)
 
 
+def _chart_renderer(*, bars: bool, ascii_only: bool) -> CanvasRendererRegistration:
+    def draw(surface: Painter, context: CanvasRenderContext) -> None:
+        width, height = context.size.width, context.size.height
+        if width <= 0 or height <= 0:
+            return
+        visible = context.series[-width:]
+        if not visible:
+            surface.write_text(Point(), "(no data)"[:width], context.style)
+            return
+        # Normalize before subtraction to avoid overflow at opposite extremes.
+        scale = max(map(abs, visible)) or 1.0
+        low, high = min(visible) / scale, max(visible) / scale
+        glyphs = ".:-=+*#%" if ascii_only else "▁▂▃▄▅▆▇█"
+        plot = context.part_styles["plot"]
+        for x, sample in enumerate(visible):
+            level = 0.5 if high == low else (sample / scale - low) / (high - low)
+            level = min(1.0, max(0.0, level))
+            if bars:
+                rows = 1 + int(level * (height - 1) + 0.5)
+                for y in range(height - rows, height):
+                    surface.put(Point(x, y), "#" if ascii_only else "█", 1, plot)
+            else:
+                surface.put(Point(x, 0), glyphs[int(level * 7 + 0.5)], 1, plot)
+
+    name = "bar-chart" if bars else "sparkline"
+    return CanvasRendererRegistration(
+        name + ("-ascii" if ascii_only else ""),
+        "core",
+        draw,
+        metadata=CanvasRendererMetadata(
+            ("plot",), "chart", "Bar chart" if bars else "Sparkline"
+        ),
+    )
+
+
+_CHARTS = CanvasRendererRegistry()
+for _bars in (False, True):
+    for _ascii_only in (False, True):
+        if not _CHARTS.add(_chart_renderer(bars=_bars, ascii_only=_ascii_only)).ok:
+            raise RuntimeError("invalid built-in chart renderer")
+
+
 def _canvas_config(config: WidgetConfig) -> WidgetConfig:
     if not isinstance(config, WidgetConfig):
         raise _canvas_argument(
@@ -551,6 +614,17 @@ class CanvasWidget(DataWidget):
                 "",
                 normalize=_normalize_renderer,
                 invalidation=InvalidationClass.MEASURE,
+                config_eligible=True,
+            ),
+        )
+        self._series = Property(
+            self.properties,
+            "series",
+            PropertyDeclaration(
+                list,
+                [],
+                normalize=_normalize_series,
+                invalidation=InvalidationClass.PAINT,
                 config_eligible=True,
             ),
         )
@@ -657,9 +731,14 @@ class CanvasWidget(DataWidget):
         self._resolve_renderer()
 
     def _active_registration(self) -> CanvasRendererRegistration | None:
-        if not self._registered_name or self._registry is None:
-            return None
-        return self._registry.lookup(self._registered_name)
+        return self._lookup(self._registered_name) if self._registered_name else None
+
+    def _lookup(self, name: str) -> CanvasRendererRegistration | None:
+        if self._registry is not None:
+            registration = self._registry.lookup(name)
+            if registration is not None:
+                return registration
+        return _CHARTS.lookup(name) if self.tree is not None else None
 
     def _active_metadata(self) -> CanvasRendererMetadata | None:
         registration = self._active_registration()
@@ -690,11 +769,11 @@ class CanvasWidget(DataWidget):
                 else PresentationState.UNAVAILABLE
             )
             return
-        if self._registry is None:
+        registration = self._lookup(renderer)
+        if registration is None and self._registry is None:
             self._resolution_error = "renderer registry is unavailable"
             self.set_presentation_state(PresentationState.UNAVAILABLE)
             return
-        registration = self._registry.lookup(renderer)
         if registration is None:
             self._resolution_error = f"unknown renderer {renderer!r}"
             self.set_presentation_state(
@@ -732,7 +811,9 @@ class CanvasWidget(DataWidget):
         )
         paint(
             surface,
-            CanvasRenderContext(content.size, self.resolved_style(), part_styles),
+            CanvasRenderContext(
+                content.size, self.resolved_style(), part_styles, tuple(self._series.get())
+            ),
         )
         painter.absorb_dropped(surface.dropped_writes)
 
