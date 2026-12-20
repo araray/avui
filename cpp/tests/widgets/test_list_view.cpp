@@ -1,4 +1,5 @@
 // ListView keyed identity/filter/sort/virtualization contract (AVUI-WID-017).
+#include "../drain_until.hpp"
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -84,20 +85,7 @@ std::size_t export_temporary_count(const std::filesystem::path& target) {
     return count;
 }
 
-template <typename Predicate>
-bool drain_until(Queue& queue, Predicate predicate) {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    do {
-        queue.drain();
-        if (predicate()) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    } while (std::chrono::steady_clock::now() < deadline);
-    queue.drain();
-    return predicate();
-}
+using avui::test_support::drain_until;
 
 struct ListViewFixture : ::testing::Test {
     Queue queue;

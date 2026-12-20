@@ -1,6 +1,7 @@
 // Group-operation conformance — file 08 §9.5, Table 9.8
 // (AVUI-TAG-019…023 implemented local-authority rows).
 
+#include "../drain_until.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -1316,20 +1317,7 @@ namespace control = avui::control;
 namespace data = avui::data;
 namespace persistence = avui::persistence;
 
-template <typename Predicate>
-bool drain_until(Queue& queue, Predicate predicate) {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    do {
-        queue.drain();
-        if (predicate()) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    } while (deadline > std::chrono::steady_clock::now());
-    queue.drain();
-    return predicate();
-}
+using avui::test_support::drain_until;
 
 WidgetConfig group_widget_config(std::string id) {
     WidgetConfig value;

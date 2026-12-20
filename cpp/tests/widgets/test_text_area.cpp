@@ -1,4 +1,5 @@
 // TextArea multiline grapheme editing and viewport contract (AVUI-WID-015).
+#include "../drain_until.hpp"
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -59,20 +60,7 @@ std::string read_file(const std::filesystem::path& path) {
             std::istreambuf_iterator<char>()};
 }
 
-template <typename Predicate>
-bool drain_until(Queue& queue, Predicate predicate) {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    do {
-        queue.drain();
-        if (predicate()) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    } while (std::chrono::steady_clock::now() < deadline);
-    queue.drain();
-    return predicate();
-}
+using avui::test_support::drain_until;
 
 class ClipboardFake final : public ClipboardService {
   public:

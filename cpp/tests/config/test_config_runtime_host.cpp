@@ -1,4 +1,5 @@
 // End-to-end declarative plan -> mounted backend-neutral runtime host tests.
+#include "../drain_until.hpp"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -1626,6 +1627,14 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
     config.persistence_instance_id = "control-snapshot-test";
     VirtualClock clock;
     backend::HeadlessBackend backend({{60, 12}, "1.0", 16});
+    // Pending callbacks remain valid even if an assertion unwinds the host.
+    std::vector<control::ControlOutcome> captured;
+    std::vector<control::ControlOutcome> restored;
+    std::vector<control::ControlOutcome> view_captured;
+    std::vector<control::ControlOutcome> view_restored;
+    std::vector<control::ControlOutcome> wrong_scope;
+    std::vector<control::ControlOutcome> external_capture;
+    std::vector<control::ControlOutcome> external_restore;
     DeclarativeRuntimeHost host(persistence_plan(), backend, clock,
                                 std::move(config));
     host.start();
@@ -1636,7 +1645,6 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
 
     const std::string application =
         "avui://app/com.example.persistence-host";
-    std::vector<control::ControlOutcome> captured;
     ASSERT_TRUE(host.control().submit(
         control::ControlEnvelope::from_json(
             {{"envelope", "avui.control/v1"},
@@ -1651,10 +1659,9 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
         [&captured](control::ControlOutcome outcome) {
             captured.push_back(std::move(outcome));
         }));
-    for (int attempt = 0; attempt < 500 && captured.empty(); ++attempt) {
-        host.application().queue().drain(4096);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    ASSERT_TRUE(test_support::drain_until(host.application().queue(), [&] {
+        return captured.size() >= 1u;
+    })) << "Timed out waiting for captured";
     ASSERT_EQ(captured.size(), 1u);
     ASSERT_TRUE(captured.front().ok());
     const std::string snapshot =
@@ -1662,7 +1669,6 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
     EXPECT_TRUE(std::filesystem::exists(state.path()));
 
     ASSERT_TRUE(table->resize_column("name", 31));
-    std::vector<control::ControlOutcome> restored;
     ASSERT_TRUE(host.control().submit(
         control::ControlEnvelope::from_json(
             {{"envelope", "avui.control/v1"},
@@ -1677,10 +1683,9 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
         [&restored](control::ControlOutcome outcome) {
             restored.push_back(std::move(outcome));
         }));
-    for (int attempt = 0; attempt < 500 && restored.empty(); ++attempt) {
-        host.application().queue().drain(4096);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    ASSERT_TRUE(test_support::drain_until(host.application().queue(), [&] {
+        return restored.size() >= 1u;
+    })) << "Timed out waiting for restored";
     ASSERT_EQ(restored.size(), 1u);
     ASSERT_TRUE(restored.front().ok());
     EXPECT_EQ(restored.front().result->at("snapshot"), snapshot);
@@ -1690,7 +1695,6 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
 
     const std::string view = application + "/view/main";
     ASSERT_TRUE(table->resize_column("name", 37));
-    std::vector<control::ControlOutcome> view_captured;
     ASSERT_TRUE(host.control().submit(
         control::ControlEnvelope::from_json(
             {{"envelope", "avui.control/v1"},
@@ -1704,17 +1708,15 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
         [&view_captured](control::ControlOutcome outcome) {
             view_captured.push_back(std::move(outcome));
         }));
-    for (int attempt = 0; attempt < 500 && view_captured.empty(); ++attempt) {
-        host.application().queue().drain(4096);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    ASSERT_TRUE(test_support::drain_until(host.application().queue(), [&] {
+        return view_captured.size() >= 1u;
+    })) << "Timed out waiting for view_captured";
     ASSERT_EQ(view_captured.size(), 1u);
     ASSERT_TRUE(view_captured.front().ok());
     const std::string view_snapshot =
         view_captured.front().result->at("snapshot").get<std::string>();
 
     ASSERT_TRUE(table->resize_column("name", 41));
-    std::vector<control::ControlOutcome> view_restored;
     ASSERT_TRUE(host.control().submit(
         control::ControlEnvelope::from_json(
             {{"envelope", "avui.control/v1"},
@@ -1728,17 +1730,15 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
         [&view_restored](control::ControlOutcome outcome) {
             view_restored.push_back(std::move(outcome));
         }));
-    for (int attempt = 0; attempt < 500 && view_restored.empty(); ++attempt) {
-        host.application().queue().drain(4096);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    ASSERT_TRUE(test_support::drain_until(host.application().queue(), [&] {
+        return view_restored.size() >= 1u;
+    })) << "Timed out waiting for view_restored";
     ASSERT_EQ(view_restored.size(), 1u);
     ASSERT_TRUE(view_restored.front().ok());
     EXPECT_EQ(view_restored.front().result->at("generation"), 2);
     EXPECT_EQ(table->capture_persistence_field("columns"),
               nlohmann::json({{"name", 37}}));
 
-    std::vector<control::ControlOutcome> wrong_scope;
     ASSERT_TRUE(host.control().submit(
         control::ControlEnvelope::from_json(
             {{"envelope", "avui.control/v1"},
@@ -1776,7 +1776,6 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
     host.control_sessions().grant(
         "snapshot-agent", {control::GrantId::LifecycleControl, application});
     ASSERT_TRUE(table->resize_column("name", 53));
-    std::vector<control::ControlOutcome> external_capture;
     ASSERT_TRUE(host.control().submit(
         control::ControlEnvelope::from_json(
             {{"envelope", "avui.control/v1"},
@@ -1790,17 +1789,15 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
         [&external_capture](control::ControlOutcome outcome) {
             external_capture.push_back(std::move(outcome));
         }));
-    for (int attempt = 0; attempt < 500 && external_capture.empty(); ++attempt) {
-        host.application().queue().drain(4096);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    ASSERT_TRUE(test_support::drain_until(host.application().queue(), [&] {
+        return external_capture.size() >= 1u;
+    })) << "Timed out waiting for external_capture";
     ASSERT_EQ(external_capture.size(), 1u);
     ASSERT_TRUE(external_capture.front().ok());
     const std::string external_snapshot =
         external_capture.front().result->at("snapshot").get<std::string>();
 
     ASSERT_TRUE(table->resize_column("name", 59));
-    std::vector<control::ControlOutcome> external_restore;
     ASSERT_TRUE(host.control().submit(
         control::ControlEnvelope::from_json(
             {{"envelope", "avui.control/v1"},
@@ -1825,11 +1822,9 @@ TEST(ConfigRuntimeHost, ControlSnapshotCaptureAndRestoreUseLivePersistence) {
     host.approvals().present("control-1");
     host.approvals().decide_operator("control-1", control::ApprovalVerdict::Allow,
                                      control::ApprovalScope::Once);
-    for (int attempt = 0; attempt < 500 && external_restore.size() < 2;
-         ++attempt) {
-        host.application().queue().drain(4096);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    ASSERT_TRUE(test_support::drain_until(host.application().queue(), [&] {
+        return external_restore.size() >= 2u;
+    })) << "Timed out waiting for external_restore";
     ASSERT_EQ(external_restore.size(), 2u);
     ASSERT_TRUE(external_restore.back().ok());
     EXPECT_EQ(external_restore.back().result->at("generation"), 3);
