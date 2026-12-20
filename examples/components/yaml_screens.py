@@ -40,9 +40,9 @@ NOTES = {
     "agent-approval": "The first frame is empty until an approval request arrives.",
     "agent-composer": "Start with an empty composer. The Python plate includes a draft.",
     "agent-transcript": "No agent is attached. The empty transcript has no messages.",
-    "canvas": "The standalone host has no sparkline renderer. Expect (unavailable).",
+    "canvas": "Each cell plots a number from the visible window. Try bar-chart or sparkline-ascii.",
     "dialog": "The dialog starts closed. The Python plate opens it after mounting.",
-    "markdown-view": "Use the Python CLI. The native runner currently fails while reading highlight.",
+    "markdown-view": "The heading creates a TOC entry. The link emits an intent and opens no browser.",
     "notification-center": "An empty notification queue has no visible message.",
     "text-area": "An empty editor starts with no text. Type into the live control.",
 }
@@ -67,6 +67,21 @@ def documents(reference: Path):
         if yaml.safe_load(fragment)[0]["type"] != name:
             raise ValueError(f"Wrong YAML for {name}")
         models = [s for k, s in MODELS.items() if f"model:{k}" in fragment]
+        if name == "markdown-view":
+            models = [
+                """  demo.stream:
+    type: stream
+    values:
+      - text: |
+          # Orla ao entardecer
+
+          **Next stop** • Redenção
+
+          - 18h  Feira
+          - 20h  Música no cais
+
+          [See the programme](https://example.org/agenda)"""
+            ]
         if name == "menu":
             models = [
                 """  demo.items:

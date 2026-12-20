@@ -331,8 +331,11 @@ root = std::move(item);</code></pre></div></article>
 <div class="description"><small>09 / Text and input</small>
 <h2><a href="#markdown-view">markdown-view</a></h2><p>Render structured prose in terminal cells. The source includes a heading, list, emphasis and inline code.</p>
 <img src="../assets/widgets/markdown-view.png" alt="markdown-view committed terminal frame from the Python gallery">
-<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>Use the Python CLI. The native runner currently fails while reading highlight.</p><pre><code>{&quot;id&quot;:1,&quot;text&quot;:&quot;First stop: Orla&quot;}
-{&quot;id&quot;:2,&quot;text&quot;:&quot;Next stop: Redenção&quot;}</code></pre>
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>The heading creates a TOC entry. The link emits an intent and opens no browser.</p><pre><code># Orla ao entardecer
+Next stop • Redenção
+- 18h  Feira
+- 20h  Música no cais
+See the programme</code></pre>
 <a href="../demos/yaml/markdown-view.yaml" download>Download markdown-view.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Inspect the actual projected lines. Test a narrow width and an oversized block before relying on desktop Markdown conventions. The native class name is lowercase markdown_view.</p>
 <a href="widget-reference.md#markdown-view">Property reference ↗</a></div>
@@ -345,17 +348,23 @@ root = std::move(item);</code></pre></div></article>
         &quot;# Weekend in the south\n\n* Bring **fruit**\n* Take the ferry\n\n`meet 09:00`&quot;
     )
     return v</code></pre>
-<pre class="yaml" hidden><code># Use the Python CLI. The native runner currently fails while reading highlight.
+<pre class="yaml" hidden><code># The heading creates a TOC entry. The link emits an intent and opens no browser.
 schema: avui.app/v1
 application: {name: markdown-view, id: org.avui.sample-markdown-view, profile: trusted}
 
 models:
   demo.stream:
     type: stream
-    key: id
     values:
-      - {id: 1, text: &quot;First stop: Orla&quot;}
-      - {id: 2, text: &quot;Next stop: Redenção&quot;}
+      - text: |
+          # Orla ao entardecer
+
+          **Next stop** • Redenção
+
+          - 18h  Feira
+          - 20h  Música no cais
+
+          [See the programme](https://example.org/agenda)
 
 keymaps:
   - {key: Ctrl+X, command: command:app.quit}
@@ -1384,7 +1393,7 @@ root = std::move(item);</code></pre></div></article>
 <div class="description"><small>29 / Drawing</small>
 <h2><a href="#canvas">canvas</a></h2><p>Draw a miniature spectrum with a custom paint callback inside the built-in canvas. Each bar uses local coordinates and a second color for the peak.</p>
 <img src="../assets/widgets/canvas.png" alt="canvas committed terminal frame from the Python gallery">
-<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>The standalone host has no sparkline renderer. Expect (unavailable).</p><pre><code>(unavailable)</code></pre>
+<div class="yaml-preview" hidden><strong>YAML · Python CLI first frame</strong><p>Each cell plots a number from the visible window. Try bar-chart or sparkline-ascii.</p><pre><code>▁▂▃▄▅▆▇█▇▅▃▄▇▅▂</code></pre>
 <a href="../demos/yaml/canvas.yaml" download>Download canvas.yaml</a></div>
 <p class="hint"><strong>Try it</strong> Shorten the available rectangle and check clipping. Keep I/O and state mutation out of paint. Compute new samples elsewhere and invalidate the view on the writer.</p>
 <a href="widget-reference.md#canvas">Property reference ↗</a></div>
@@ -1402,7 +1411,7 @@ root = std::move(item);</code></pre></div></article>
 
     v.set_paint_callback(paint)
     return v</code></pre>
-<pre class="yaml" hidden><code># The standalone host has no sparkline renderer. Expect (unavailable).
+<pre class="yaml" hidden><code># Each cell plots a number from the visible window. Try bar-chart or sparkline-ascii.
 schema: avui.app/v1
 application: {name: canvas, id: org.avui.sample-canvas, profile: trusted}
 
@@ -1416,6 +1425,7 @@ views:
         tags: [sample]
         id: spark
         renderer: sparkline
+        series: [0, 1, 2, 3, 4, 5, 6, 7, 6, 4, 2, 3, 6, 4, 1]
 </code></pre>
 <pre class="cpp" hidden><code>auto item = std::make_unique&lt;CanvasWidget&gt;(config(&quot;sample&quot;));
 auto &amp;v = *item;

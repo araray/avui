@@ -31,7 +31,9 @@ stable type name. Common config keys on every widget:
 | `type` | const: the registered widget type name | required |
 | `id` | identifier, `^[A-Za-z][A-Za-z0-9._/-]{0,127}$`, unique per app | required |
 | `tags` / `classes` | non-unique grouping strings (unique within each list) | optional |
-| `style` / `constraints` / `theme` | Schema fields. Both YAML runners reject nonempty instance styles and constraints and per-widget themes. Use top-level themes with tag rules and parent layout tracks. | schema only |
+| `style` | Concrete `fg`, `bg` and `attrs` patch, applied after theme rules and before state overlays. | no |
+| `constraints` | Intrinsic width and height bounds in cells. Use `width`, `height`, `min_width`, `min_height`, `max_width` and `max_height` with nonnegative integers or `cells(n)`. | no |
+| `theme` | Pin this subtree to an inline theme declared in the document, e.g. `theme:night`. | no |
 | `children` / `slots` | child tree / named slot map (container types only) | per type |
 | `x-*` | extension keys (`^x-[A-Za-z0-9][A-Za-z0-9._-]*$`) preserved for tooling | optional |
 
@@ -425,7 +427,7 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 [Standalone YAML](../demos/yaml/canvas.yaml) · [Illustrated examples](components.md#canvas) · [Live YAML gallery](../guides/yaml-gallery.md)
 
-The renderer name refers to a host registration. The two stock runners display `(unavailable)` for this sparkline.
+Both runners provide `sparkline` and `bar-chart`, plus `sparkline-ascii` and `bar-chart-ascii`. Supply up to 1,024 finite numbers in `series`. The latest points fit the available width. The visible minimum and maximum set the scale. A constant series uses the midpoint. Style the `plot` part to color the data.
 
 **Purpose.** Bounded drawing surface for registered custom renderers.
 
@@ -451,6 +453,7 @@ Type-specific keys below; common keys follow the contract above.
 | Key | Type | Default | Limits / values | Binding | Notes |
 |---|---|---|---|---|---|
 | `renderer` (required) | string | — | pattern: `"^[a-z0-9]+(-[a-z0-9]+)*$"`; minLength: `1`; maxLength: `128` | `read-write` | — |
+| `series` | array | `[]` | maxItems: `1024` | `read-write` | — |
 | `animated_loading` | boolean | `false` | — | `read-write` | — |
 | `spinner` | string | `"dots"` | — | `read-write` | — |
 
@@ -462,6 +465,7 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 - type: canvas
   id: spark
   renderer: sparkline
+  series: [0, 1, 2, 3, 4, 5, 6, 7, 6, 4, 2, 3, 6, 4, 1]
 ```
 
 ### `checkbox`
@@ -891,6 +895,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 [Standalone YAML](../demos/yaml/list-view.yaml) · [Illustrated examples](components.md#list-view) · [Live YAML gallery](../guides/yaml-gallery.md)
 
+Built-in projections include `avui.label`, `avui.badge`, `avui.percent` and `avui.bar`. See [Arco](../guides/yaml-gallery.md#arco) for item, row and column configuration.
+
 **Purpose.** Keyed sequence presentation over a keyed-list or table model.
 
 | Field | Value |
@@ -945,7 +951,7 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 
 [Standalone YAML](../demos/yaml/markdown-view.yaml) · [Illustrated examples](components.md#markdown-view) · [Live YAML gallery](../guides/yaml-gallery.md)
 
-Use the Python runner for this file. The native runner accepts the document but fails at construction while reading `highlight`.
+Bind `source` to a stream of strings or records carrying a string `text` field. Both runners update the parsed document, links and heading anchors when records arrive or leave the retained window. Use `highlight_theme` here. The text-view `highlight` array belongs to plain text views and editors.
 
 **Purpose.** Bounded block-projected read-only markdown over `text-view`.
 
@@ -1525,6 +1531,8 @@ Common keys (`type`, `id`, `tags`, `classes`, `style`, `constraints`, `theme`) f
 ### `table`
 
 [Standalone YAML](../demos/yaml/table.yaml) · [Illustrated examples](components.md#table) · [Live YAML gallery](../guides/yaml-gallery.md)
+
+Built-in projections include `avui.label`, `avui.badge`, `avui.percent` and `avui.bar`. See [Arco](../guides/yaml-gallery.md#arco) for item, row and column configuration.
 
 **Purpose.** High-density tabular presentation over a table model with column metadata.
 

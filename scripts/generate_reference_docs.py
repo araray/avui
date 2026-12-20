@@ -882,14 +882,27 @@ def build_widget_reference(app: Json, profiles: Json, facts: Mapping[str, Any]) 
         lines.append("")
         if widget == "markdown-view":
             lines.append(
-                "Use the Python runner for this file. The native runner accepts "
-                "the document but fails at construction while reading `highlight`."
+                "Bind `source` to a stream of strings or records carrying a string "
+                "`text` field. Both runners update the parsed document, links and "
+                "heading anchors when records arrive or leave the retained window. "
+                "Use `highlight_theme` here. The text-view `highlight` array belongs "
+                "to plain text views and editors."
             )
             lines.append("")
         elif widget == "canvas":
             lines.append(
-                "The renderer name refers to a host registration. The two stock "
-                "runners display `(unavailable)` for this sparkline."
+                "Both runners provide `sparkline` and `bar-chart`, plus "
+                "`sparkline-ascii` and `bar-chart-ascii`. Supply up to 1,024 finite "
+                "numbers in `series`. The latest points fit the available width. "
+                "The visible minimum and maximum set the scale. A constant series "
+                "uses the midpoint. Style the `plot` part to color the data."
+            )
+            lines.append("")
+        elif widget in ("list-view", "table"):
+            lines.append(
+                "Built-in projections include `avui.label`, `avui.badge`, "
+                "`avui.percent` and `avui.bar`. See [Arco](../guides/yaml-gallery.md#arco) "
+                "for item, row and column configuration."
             )
             lines.append("")
         lines.append(f"**Purpose.** {info['purpose']}")

@@ -48,9 +48,9 @@ The samples use the trusted profile to cover the complete registry.
 Review a file before granting trust. Omit `--render-once` to interact.
 Press F10 to quit. For live data, color themes and tag-based controls,
 open the [YAML gallery](../guides/yaml-gallery.md). An empty first frame
-can be appropriate for a closed dialog or empty transcript. The canvas
-needs a registered renderer. Use Python for the Markdown view until the
-native loader handles the missing highlight field.
+can be appropriate for a closed dialog or empty transcript. Both runners
+include charts and Markdown. Open [Arco](../guides/yaml-gallery.md#arco)
+to see the canvas, list, table and Markdown renderers working together.
 
 ### Compare Python and C++
 
@@ -420,7 +420,7 @@ v.set_markdown("# Weekend in the south\n\n* Bring **fruit**\n* Take the "
 root = std::move(item);
 ```
 
-[Standalone YAML screen](../demos/yaml/markdown-view.yaml) Use the Python CLI. The native runner currently fails while reading highlight.
+[Standalone YAML screen](../demos/yaml/markdown-view.yaml) The heading creates a TOC entry. The link emits an intent and opens no browser.
 
 ```yaml
 - type: markdown-view
@@ -1353,13 +1353,14 @@ v.set_paint_callback([](Painter &p, const CanvasRenderContext &) {
 root = std::move(item);
 ```
 
-[Standalone YAML screen](../demos/yaml/canvas.yaml) The standalone host has no sparkline renderer. Expect (unavailable).
+[Standalone YAML screen](../demos/yaml/canvas.yaml) Each cell plots a number from the visible window. Try bar-chart or sparkline-ascii.
 
 ```yaml
 - type: canvas
   tags: [sample]
   id: spark
   renderer: sparkline
+  series: [0, 1, 2, 3, 4, 5, 6, 7, 6, 4, 2, 3, 6, 4, 1]
 ```
 
 **Try it.** Shorten the available rectangle and check clipping. Keep I/O and state mutation out of paint. Compute new samples elsewhere and invalidate the view on the writer.

@@ -67,8 +67,11 @@ themes:
         - {selector: ".coral", style: {fg: {r: 255, g: 126, b: 167}}}
         - {selector: ".foot", style: {fg: {r: 23, g: 16, b: 49}, bg: {r: 131, g: 255, b: 216}, attrs: [bold]}}
 
+commands:
+  quit: {command: command:app.quit}
+
 keymaps:
-  - {key: Ctrl+X, command: command:app.quit}
+  - {key: Ctrl+X, command: command:quit}
 
 views:
   main:

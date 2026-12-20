@@ -6,11 +6,12 @@
 to see the commands behind the numbers, the bindings that move those
 numbers into controls, and the labels that draw a sunset on the Guaíba.
 Each example runs directly under either command-line program. No library
-consumer, plugin or extra script is needed for these three applications.
+consumer, plugin or extra script is needed for the four featured applications.
 
 | Open the source | What to try | Capture size |
 |---|---|---|
 | [Farol](../../examples/declarative/farol.yaml) | Watch three Linux collectors update at different intervals. Filter the layout by tag | 100 × 28 |
+| [Arco](../../examples/declarative/studio/arco.yaml) | Read the festival programme. Compare the skyline and pulse with the data that draws them | 96 × 26 |
 | [Travessia](../../examples/declarative/studio/travessia.yaml) | Take a bike across the lake. Reuse a shortcut on two different buttons | 80 × 20 |
 | [Disco](../../examples/declarative/studio/disco.yaml) | Change two controls by ID while leaving focus where it is | 82 × 21 |
 | [35 individual screens](../demos/yaml/) | Isolate a single widget. Select YAML in the [interactive manual](../reference/components.html) to compare code and first frame | 80 × 24 for the preview |
@@ -47,8 +48,9 @@ clock and the three gauges to populate. **F10** exits all three examples.
 Ctrl+X also quits when an editor has not consumed it. Use a real terminal
 for live interaction. A pipe cannot supply an interactive terminal.
 
-The theme is named `sul` inside each file. Omitting `--theme sul` uses
-the default appearance. On a terminal with a smaller palette try
+Farol, Travessia and Disco use the named theme `sul`. Arco and the three
+telemetry examples below declare their own inline theme named `default`.
+They open in color without a theme flag. An explicit theme takes precedence. On a terminal with a smaller palette try
 `--colors 256`. The field names and numeric values remain useful even
 without the hues. A width below 100 columns can truncate the legends,
 and a height below 27 rows can hide the last process states.
@@ -150,12 +152,136 @@ first edit affects ink. The second can clip a drawing, even when every
 provider still succeeds. Use the [layout and paint guide](architecture.md)
 to distinguish the two paths.
 
+<a id="arco"></a>
+
+## Arco · a festival at the water’s edge
+
+[![Arco in a terminal with a two-tone skyline, a green pulse, the evening programme and ticket availability](../assets/screens/arco.png)](../../examples/declarative/studio/arco.yaml)
+
+Open [the complete file](../../examples/declarative/studio/arco.yaml) at
+96 × 26. All the data lives in the file, so the same concert is on every
+night. Press **Tab** to visit the panes and **Up** or **Down** in the list
+to follow a different venue.
+
+```sh
+avui run examples/declarative/studio/arco.yaml --colors truecolor --no-persist --trust trusted
+```
+
+### Draw with numbers
+
+The towers on either side of the sun are two canvases. The pulse below is
+a third. Start with [the small canvas](../demos/yaml/canvas.yaml) and try
+this child in its place.
+
+```yaml
+- type: canvas
+  id: pulse
+  renderer: sparkline
+  series: [2, 2, 3, 7, 3, 2, 2, 5, 2]
+```
+
+Change the renderer to `bar-chart` to fill the columns under the peaks.
+For a limited font choose `sparkline-ascii` or `bar-chart-ascii`.
+Use at most 1,024 finite numbers. A narrow canvas keeps the most recent
+samples and scales them against the visible minimum and maximum. A flat
+series sits at the midpoint. The renderer exposes the `plot` part for
+color. These are inline samples. The live example below uses a provider
+and a separate data binding.
+
+### Give each column a job
+
+Arco keeps ticket counts numeric and formats them at paint time.
+Here are three independent ways to present records. Follow the model
+names back to their declarations in the full file.
+
+```yaml
+- {type: list-view, id: bus, model: model:venues, row_key: label, item_renderer: avui.badge}
+- {type: table, id: sets, model: model:acts, row_key: name, row_renderer: avui.badge, header: false}
+```
+
+The third choice keeps the table grid and applies a renderer by column key.
+Copy the following property into the table with the seats and sound data.
+
+```yaml
+renderers: {seats: avui.bar, sound: avui.percent}
+```
+
+| Renderer | Input and result |
+|---|---|
+| `avui.label` | A cell displays its value. For a record the first available field wins in the order `label`, `title`, `name`, `text`, `value`, `id`. Otherwise the record is printed as JSON |
+| `avui.badge` | The same text framed as `[ Orla ]` |
+| `avui.percent` | A numeric value from 0 to 100, rounded to a whole percentage |
+| `avui.bar` | A ten-cell meter and its percentage, for example `#######... 70%` |
+
+A column declaration can specify `cell_renderer` directly. The host checks
+its own registrations first, then the built-ins. A renderer name selects
+a known implementation. YAML cannot inject executable drawing code.
+
+### Publish a programme in Markdown
+
+The [Markdown viewer](../demos/yaml/markdown-view.yaml) reads a stream with
+a `text` field. The YAML block scalar preserves the blank line between a
+heading and its paragraph. Point the viewer’s `source` at that stream.
+The title, emphasis and list are part of one document. Replacing a
+document also replaces its link and heading targets.
+
+```yaml
+models:
+  bulletin:
+    type: stream
+    values:
+      - text: |
+          # Baile da Orla
+
+          **20h** • Palco do cais
+views:
+  main:
+    children:
+      - {type: markdown-view, id: programme, source: model:bulletin, wrap: word, toc: true}
+```
+
+### Make a reading change color
+
+[Pulso](../../examples/declarative/live_stream.yaml) streams synthetic
+load every 400 ms. Review the embedded Python command before granting
+trust. In a few seconds the reading will cross 80 and then fall again.
+
+```sh
+avui run examples/declarative/live_stream.yaml --trust trusted --colors truecolor --no-persist
+```
+
+The producer emits `hot` at or above 80 and `nominal` below it. The text
+view carries `tags: [thermal]`. Its two literal matches name the parts
+that the theme can paint. Keeping the word in the record makes the
+transition legible in monochrome too.
+
+```yaml
+highlight:
+  - {name: hot, needle: hot}
+  - {name: nominal, needle: nominal}
+```
+
+The matching class under `themes[].styles.classes` gives **hot** dark ink
+on coral and **nominal** turquoise ink. Change the threshold in the
+producer to 60 to spend more of each cycle in the alert state.
+
+```yaml
+- class: thermal
+  parts:
+    - {part: highlight-hot, style: {bg: {r: 255, g: 133, b: 141}, fg: {r: 17, g: 22, b: 46}, attrs: [bold]}}
+    - {part: highlight-nominal, style: {fg: {r: 83, g: 231, b: 214}, attrs: [bold]}}
+```
+
+For real readings explore [Vento’s process and memory panels](../../examples/declarative/process_monitor.yaml)
+and [Duna’s filesystem dashboard](../../examples/declarative/disk_usage.yaml).
+Move through their tables to see the difference between the cursor,
+the selected row and alternating row backgrounds.
+
 ## Select widgets by tag
 
-AVUI uses different notation for styling and keyboard predicates. The
-selector in a theme rule and the selector passed to `explain-layout`
-share a grammar. A key binding's `when` field uses a tag query against
-the **focused widget**. A binding destination or explicit command target
+A theme rule and `explain-layout` share a selector grammar. A key binding’s
+`when` field tests the **focused widget**. Use a tag query or start with
+`.` or `#` to opt into the style selector grammar. A binding destination or explicit command target
 uses a stable ID.
 
 | Expression | Where to use it | Actual matches in these files |
@@ -186,15 +312,18 @@ avui explain-layout "$file" --widget 'Frame.instrument ProgressBar.meter' --form
 The optional `jq` filter returns `cpu-bar`, `ram-bar` and `disk-bar`.
 Layout output also includes ancestors for context. Counting all returned
 nodes would overcount the matches. Remove the filter to inspect the
-rectangles and source locations. Layout explanation operates on the **first
-view**. Asking for `#voltar` in Travessia exits 1 in both runners because
-the return button belongs to the second view.
+rectangles and source locations. The first view is the default. To inspect the return
+button without running the app, select the second view explicitly.
 
-Two easy mistakes are worth trying in a private copy. Replacing
-`widget:ram-text.text` with `widget:.meter.text` fails validation.
-To feed several controls, declare several bindings or share a model.
-Changing the shortcut predicate to `when: ".ticket.gate"` passes validation
-but Ctrl+G no longer crosses the lake. Use `ticket,gate` for that predicate.
+```sh
+avui explain-layout examples/declarative/studio/travessia.yaml --view return --widget '#voltar'
+```
+
+Try `when: ".ticket.gate"` in place of `when: "ticket,gate"`. Both
+require the focused control to carry the two tags. A binding destination
+requires one stable ID. Replacing `widget:ram-text.text` with
+`widget:.meter.text` fails validation. To feed several controls,
+declare several bindings or share a model.
 
 ### Recolor a group with one rule
 
@@ -213,10 +342,10 @@ all four. Add `meter` to another control only if it should also join the
 meter queries. When an edit should affect just one item, use its ID.
 
 Both implementations collect `tags` and `classes` as configuration tags.
-Keep the shared theme under `themes`. Nonempty widget-level `style` and
-`constraints` objects and per-widget `theme` references pass structural
-checks in the probes but fail when the host builds the tree. Use parent
-tracks for dimensions and theme rules for appearance.
+Use a theme rule for a group. A single widget can also specify
+`style: {fg: {n: 2}, attrs: [bold]}` or select an inline theme with
+`theme: theme:custom`. Use `constraints: {width: "cells(15)", min_height: 1}`
+to influence its measured size. The parent still allocates the final rectangle.
 
 ## Travessia · a focused shortcut across two views
 
@@ -250,11 +379,9 @@ whether the shortcut is available. The alias can then direct the operation
 to another widget. The return button lacks `outbound`, so the shortcut for
 the bike does not apply there.
 
-Try **Tab** and **Ctrl+G** on the departure screen with the native runner.
-Focus moves to `bike` and the query no longer matches. On the audited
-Python runner, Tab left focus on `embarcar` and Ctrl+G crossed again.
-Use the direct shortcuts for the portable route. The visible focus color
-alone can lag a native focus move.
+Press **Tab** on the departure screen. Focus moves to `bike` and
+**Ctrl+G** no longer matches. Press **Shift+Tab** to return to
+`embarcar`, then **Ctrl+G** to cross.
 
 [Day ticket](../assets/screens/travessia.png) · [Night ticket](../assets/screens/travessia-night.png) · [Complete YAML](../../examples/declarative/studio/travessia.yaml)
 
@@ -274,18 +401,16 @@ The two aliases target different controls by ID. Try editing the
 progress bars are fixed example levels. This screen plays no audio and
 saves no changes.
 
-In the native runner, Tab from Shuffle to Crossfade and press Enter.
+Tab from Shuffle to Crossfade and press Space to toggle it.
 Tab again, move down and press Enter to select Lua cheia. Tab once more
 and type a dedication. **F10** quits even when the input has focus.
-The Python focus issue described above also affects this sequence. A
-literal Space did not toggle the focused control in either tested PTY.
-The two explicit commands worked on both.
+Type a space in the dedication to see the editor insert it as text.
 
 [Full-size frame](../assets/screens/disco.png) · [Complete YAML](../../examples/declarative/studio/disco.yaml)
 
 ## What the screenshots establish
 
-The three applications were launched in Linux pseudoterminals with
+The four applications were launched in Linux pseudoterminals with
 `TERM=xterm-256color`, `COLORTERM=truecolor`, the named theme and
 persistence disabled. A terminal decoder read the ANSI output. The
 images use the resulting cells, JetBrains Mono, a 12 × 24 pixel grid,
@@ -295,13 +420,11 @@ native runner. The GIF timing is for reading. Your machine's clock,
 counters and process population will differ.
 
 The [individual documents](../demos/yaml/) exercise all 35 registered
-widget types. Both validators accepted all 35. Python opened all 35.
-The native runner opened 34 and failed while constructing `markdown-view`.
-Six initial screens contain no visible text. The canvas needs a host
-registration for `sparkline`. Opening a screen does not exercise its
-entire interaction contract. A closed dialog, idle agent surface and
-unregistered drawing callback are useful examples of the limits of a
-first-frame comparison.
+widget types. Both validators accepted all 35 and both runners
+rendered all 35. Six first frames had no visible text in plain mode.
+These were the approval, composer, transcript, dialog, notification
+center and text area examples. A successful first paint alone says
+nothing about subsequent input, overlays or incoming messages.
 
 For further experiments, start with the [property tables](../reference/widget-reference.md),
 [CLI options](cli.md), [provider and model reference](../reference/data-reference.md)

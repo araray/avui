@@ -1,4 +1,4 @@
-# The standalone host has no sparkline renderer. Expect (unavailable).
+# Each cell plots a number from the visible window. Try bar-chart or sparkline-ascii.
 schema: avui.app/v1
 application: {name: canvas, id: org.avui.sample-canvas, profile: trusted}
 
@@ -12,3 +12,4 @@ views:
         tags: [sample]
         id: spark
         renderer: sparkline
+        series: [0, 1, 2, 3, 4, 5, 6, 7, 6, 4, 2, 3, 6, 4, 1]

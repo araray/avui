@@ -1,14 +1,20 @@
-# Use the Python CLI. The native runner currently fails while reading highlight.
+# The heading creates a TOC entry. The link emits an intent and opens no browser.
 schema: avui.app/v1
 application: {name: markdown-view, id: org.avui.sample-markdown-view, profile: trusted}
 
 models:
   demo.stream:
     type: stream
-    key: id
     values:
-      - {id: 1, text: "First stop: Orla"}
-      - {id: 2, text: "Next stop: Redenção"}
+      - text: |
+          # Orla ao entardecer
+
+          **Next stop** • Redenção
+
+          - 18h  Feira
+          - 20h  Música no cais
+
+          [See the programme](https://example.org/agenda)
 
 keymaps:
   - {key: Ctrl+X, command: command:app.quit}

@@ -36,13 +36,14 @@ changing the layout. For a single component, compare
 
 [![Live instrument gauges around the Guaíba at sunset](../docs/assets/screens/farol.png)](../docs/guides/yaml-gallery.md)
 
-For a guided tour, follow [three screens built entirely in YAML](../docs/guides/yaml-gallery.md).
+For a guided tour, follow [four screens built entirely in YAML](../docs/guides/yaml-gallery.md).
 The [one-widget screens](../docs/demos/yaml/) include their model fixtures
 and a shared `.sample` tag for layout inspection.
 
 | File | Live command sources | Composition demonstrated |
 |---|---|---|
 | [Farol](declarative/farol.yaml) | Bash, Linux procfs, GNU `df`, `free`, `ps` and `awk` | Three live gauges, a process table and a sunset built with labels |
+| [Arco](declarative/studio/arco.yaml) | Offline festival programme | Two bar charts, a sparkline, Markdown, badges and numeric table cells · [screenshot](../docs/assets/screens/arco.png) |
 | [Travessia](declarative/studio/travessia.yaml) | Local state only | Two views, a targeted form command and a shortcut conditional on focused tags |
 | [Disco](declarative/studio/disco.yaml) | Local state only | A record sleeve, controls addressed by ID and a themed preview |
 | [`hello.yaml`](hello.yaml) | static provider | Stack + two labels + Button |
@@ -51,7 +52,7 @@ and a shared `.sample` tag for layout inspection.
 | [`declarative/git_activity.yaml`](declarative/git_activity.yaml) | `git log`, `git status`, `git branch` | Dock + Grid + Stack; two Tables, branch ListView, repository TreeView |
 | [`declarative/environment_browser.yaml`](declarative/environment_browser.yaml) | `env`, `locale`, `uname`, PATH reader | Flex + Grid + Split; three Tables and ordered PATH ListView |
 | [`declarative/user_accounts.yaml`](declarative/user_accounts.yaml) | `getent passwd`, `getent group`, `who` | Dock + Grid + Split; account/group Tables and session ListView |
-| [`declarative/live_stream.yaml`](declarative/live_stream.yaml) | three concurrent finite Python JSONL streams | Nested splits; append/upsert Tables, stream TextView, ProgressBar, provider fan-out |
+| [`declarative/live_stream.yaml`](declarative/live_stream.yaml) | three concurrent finite Python JSONL streams | Pulso changes the text highlight from turquoise to coral at 80% load |
 | [`declarative/morning_briefing.yaml`](declarative/morning_briefing.yaml) | `date`, `cal`, `uptime`, `who`, `free -b`, `/proc/meminfo` reader, `statvfs` reader | Dock + Split + Stack; today/sessions/memory Tables, calendar ListView, memory + disk ProgressBars, uptime Label binding |
 
 The command dashboards in `declarative/*.yaml` have at least three independent

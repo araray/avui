@@ -336,7 +336,7 @@ WIDGET_INFO: dict[str, dict[str, Any]] = {
         "accessibility": "declared role and value exposure",
         "failure": "paint exceptions contained at the nearest error boundary; direct backend access disqualifies backend-neutral conformance",
         "owner": "[file 05, §6.3.1, §6.5]",
-        "example": "- type: canvas\n  id: spark\n  renderer: sparkline\n",
+        "example": "- type: canvas\n  id: spark\n  renderer: sparkline\n  series: [0, 1, 2, 3, 4, 5, 6, 7, 6, 4, 2, 3, 6, 4, 1]\n",
     },
     "checkbox": {
         "purpose": "Boolean form control.",
@@ -1249,7 +1249,9 @@ COMMON_WIDGET_PROPERTIES: tuple[tuple[str, str, str], ...] = (
     ("`type`", "const: the registered widget type name", "required"),
     ("`id`", "identifier, `^[A-Za-z][A-Za-z0-9._/-]{0,127}$`, unique per app", "required"),
     ("`tags` / `classes`", "non-unique grouping strings (unique within each list)", "optional"),
-    ("`style` / `constraints` / `theme`", "Schema fields. Both YAML runners reject nonempty instance styles and constraints and per-widget themes. Use top-level themes with tag rules and parent layout tracks.", "schema only"),
+    ("`style`", "Concrete `fg`, `bg` and `attrs` patch, applied after theme rules and before state overlays.", "no"),
+    ("`constraints`", "Intrinsic width and height bounds in cells. Use `width`, `height`, `min_width`, `min_height`, `max_width` and `max_height` with nonnegative integers or `cells(n)`.", "no"),
+    ("`theme`", "Pin this subtree to an inline theme declared in the document, e.g. `theme:night`.", "no"),
     ("`children` / `slots`", "child tree / named slot map (container types only)", "per type"),
     ("`x-*`", "extension keys (`^x-[A-Za-z0-9][A-Za-z0-9._-]*$`) preserved for tooling", "optional"),
 )
