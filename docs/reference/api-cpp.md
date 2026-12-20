@@ -4,13 +4,13 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2706 namespace-scope declarations across 229 installed headers: 1709 stable, 986 provisional, 11 internal.
+2707 namespace-scope declarations across 229 installed headers: 1710 stable, 986 provisional, 11 internal.
 
 ![Application ownership](../assets/diagrams/cpp.svg)
 
 Follow the header link for member signatures, lifetime rules and overloads. This index counts namespace declarations. Check the active build options before linking an optional backend.
 
-[Embedding guide](../guides/embedding-cpp.md) · [Quick reference](quick-reference.md)
+[Embedding guide](../guides/embedding-cpp.md) · [Component manual](components.md) · [Quick reference](quick-reference.md)
 
 ## `avui/ahp/channel.hpp`
 
@@ -259,6 +259,7 @@ Follow the header link for member signatures, lifetime rules and overloads. This
 - `avui::cli::apply_persistence` — function (stable)
 - `avui::cli::apply_theme_override` — function (stable)
 - `avui::cli::effective_run_profile` — function (stable)
+- `avui::cli::parse_run_colors` — function (stable)
 - `avui::cli::trusted_capabilities` — function (stable)
 
 ## `avui/commands/commands.hpp`

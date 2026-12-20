@@ -104,13 +104,22 @@ def render_python(manifest: dict[str, Any]) -> str:
         "",
         "Call signatures include keyword-only markers and defaults. Source links lead to the defining or re-exporting module. Use the public spelling shown here.",
         "",
-        "[Embedding guide](../guides/python-package.md) · [Quick reference](quick-reference.md)",
+        "[Embedding guide](../guides/python-package.md) · [Component manual](components.md) · [Quick reference](quick-reference.md)",
         "",
     ])
     modules: dict[str, list[dict[str, Any]]] = {}
     for entry in manifest.get("symbols", []):
-        module = entry.get("module", "avui")
+        # The public name identifies the import site. "source" can be a
+        # different module when the symbol is re-exported.
+        module = entry["name"].rpartition(".")[0]
         modules.setdefault(module, []).append(entry)
+    lines.extend([
+        " · ".join(
+            f"[`{module}`](#{module.replace('.', '')}) ({len(entries)})"
+            for module, entries in sorted(modules.items())
+        ),
+        "",
+    ])
     for module in sorted(modules):
         lines.append(f"## `{module}`")
         lines.append("")
@@ -155,7 +164,7 @@ def render_cpp(manifest: dict[str, Any]) -> str:
         "",
         "Follow the header link for member signatures, lifetime rules and overloads. This index counts namespace declarations. Check the active build options before linking an optional backend.",
         "",
-        "[Embedding guide](../guides/embedding-cpp.md) · [Quick reference](quick-reference.md)",
+        "[Embedding guide](../guides/embedding-cpp.md) · [Component manual](components.md) · [Quick reference](quick-reference.md)",
         "",
     ])
     headers: dict[str, list[dict[str, Any]]] = {}

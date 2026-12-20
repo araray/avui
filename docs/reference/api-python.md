@@ -11,7 +11,9 @@ Do not edit by hand; regenerate with
 
 Call signatures include keyword-only markers and defaults. Source links lead to the defining or re-exporting module. Use the public spelling shown here.
 
-[Embedding guide](../guides/python-package.md) · [Quick reference](quick-reference.md)
+[Embedding guide](../guides/python-package.md) · [Component manual](components.md) · [Quick reference](quick-reference.md)
+
+[`avui`](#avui) (35) · [`avui.data`](#avuidata) (262) · [`avui.layout`](#avuilayout) (67) · [`avui.style`](#avuistyle) (43) · [`avui.testing`](#avuitesting) (13) · [`avui.widgets`](#avuiwidgets) (322)
 
 ## `avui`
 
@@ -49,6 +51,10 @@ Call signatures include keyword-only markers and defaults. Source links lead to 
 - `avui.__version__` — value (stable) [source](../../python/avui/__init__.py)
 - `avui.agent_ui_profile() -> AgentUiProfile` — function (stable) [source](../../python/avui/_agent_profile.py)
 - `avui.command(command_id: str, *, title: str = '', arg_schema: Sequence[ArgField] = (), exposure: CommandExposure | None = None, capabilities: Sequence[str] = ()) -> Callable[[Callable[P, R]], Callable[P, R]]` — function (stable) [source](../../python/avui/_command.py)
+- `avui.reactive(initial: T, *, invalidation: InvalidationClass = avui.widget.property.InvalidationClass.PAINT, normalize: Callable[[T], T] | None = None, serializable: bool = False, config_eligible: bool = False) -> Reactive[T]` — function (stable) [source](../../python/avui/dom/__init__.py)
+
+## `avui.data`
+
 - `avui.data.BINDING_PUMP_RECOVERY_MS` — value (stable) [source](../../python/avui/data/binding_runtime.py)
 - `avui.data.BINDING_SCHEMA` — value (stable) [source](../../python/avui/data/binding.py)
 - `avui.data.BackoffKind(*values)` — class (stable) [source](../../python/avui/data/provider.py)
@@ -311,6 +317,9 @@ Call signatures include keyword-only markers and defaults. Source links lead to 
 - `avui.data.streaming_buffer(capacity: int = 256) -> RecordBuffer` — function (stable) [source](../../python/avui/data/streaming.py)
 - `avui.data.valid_provider_address(address: str) -> bool` — function (stable) [source](../../python/avui/data/sample.py)
 - `avui.data.valid_provider_type_name(name: str) -> bool` — function (stable) [source](../../python/avui/data/provider_registry.py)
+
+## `avui.layout`
+
 - `avui.layout.Axis(*values)` — class (stable) [source](../../python/avui/layout/node.py)
 - `avui.layout.Bound(unit: BoundUnit = avui.layout.units.BoundUnit.CELLS, value: int = 0) -> None` — class (stable) [source](../../python/avui/layout/units.py)
 - `avui.layout.BoundUnit(*values)` — class (stable) [source](../../python/avui/layout/units.py)
@@ -378,7 +387,9 @@ Call signatures include keyword-only markers and defaults. Source links lead to 
 - `avui.layout.resolve_bound(bound: Bound, available: int) -> int` — function (stable) [source](../../python/avui/layout/units.py)
 - `avui.layout.resolve_box(frame: Rect, box: BoxModel) -> BoxRects` — function (stable) [source](../../python/avui/layout/box.py)
 - `avui.layout.resolve_overflow(policy_x: OverflowPolicy, policy_y: OverflowPolicy, measured: Size, arranged: Size, placement: EllipsisPlacement = avui.layout.overflow.EllipsisPlacement.END, reduced_motion: bool = False) -> OverflowDecision` — function (stable) [source](../../python/avui/layout/overflow.py)
-- `avui.reactive(initial: T, *, invalidation: InvalidationClass = avui.widget.property.InvalidationClass.PAINT, normalize: Callable[[T], T] | None = None, serializable: bool = False, config_eligible: bool = False) -> Reactive[T]` — function (stable) [source](../../python/avui/dom/__init__.py)
+
+## `avui.style`
+
 - `avui.style.BorderWeight(*values)` — class (stable) [source](../../python/avui/style/theme.py)
 - `avui.style.CacheStats(hits: int = 0, misses: int = 0, subtree_invalidations: int = 0, full_invalidations: int = 0, scope_overflows: int = 0) -> None` — class (stable) [source](../../python/avui/style/engine.py)
 - `avui.style.ClassRule(class_name: str, style: StylePatch = StylePatch(token=None, fg=None, bg=None, attrs=<Attr.NONE: 0>), parts: tuple[tuple[str, StylePatch], ...] = ()) -> None` — class (stable) [source](../../python/avui/style/theme.py)
@@ -422,6 +433,9 @@ Call signatures include keyword-only markers and defaults. Source links lead to 
 - `avui.style.resolve_patch(patch: StylePatch, tokens: TokenTable, diagnostics: list[Diagnostic] | None = None, context: str = '') -> Style` — function (stable) [source](../../python/avui/style/tokens.py)
 - `avui.style.select_glyph_set(sets: tuple[GlyphSet, ...] | list[GlyphSet], requested: GlyphSetKind, capabilities: CapabilityProfile, force_ascii: bool = False) -> GlyphSet` — function (stable) [source](../../python/avui/style/theme.py)
 - `avui.style.valid_token_name(name: str) -> bool` — function (stable) [source](../../python/avui/style/tokens.py)
+
+## `avui.testing`
+
 - `avui.testing.Event(type: str, seq: int = 0, ts_ms: int = 0, source: str = '', target: str | None = None, payload: Any = None, modifiers: tuple[str, ...] = (), phase: EventPhase = avui.runtime.event.EventPhase.TARGET, handled: bool = False, default_prevented: bool = False, trace_id: str = '') -> None` — class (provisional) [source](../../python/avui/runtime/event.py)
 - `avui.testing.HeadlessBackend(config: HeadlessConfig | None = None, profile: CapabilityProfile | None = None) -> None` — class (provisional) [source](../../python/avui/backend/headless.py)
 - `avui.testing.HeadlessConfig(size: Size = Size(width=80, height=24), backend_version: str = '1.0', max_recorded_frames: int = 1024) -> None` — class (provisional) [source](../../python/avui/backend/headless.py)
@@ -435,6 +449,9 @@ Call signatures include keyword-only markers and defaults. Source links lead to 
 - `avui.testing.assert_display_list(actual: DisplayList, expected: DisplayList | str, *, ignore_sequence: bool = False) -> None` — function (provisional) [source](../../python/avui/testing/golden.py)
 - `avui.testing.assert_frame_sequence(actual: Sequence[DisplayList], expected: Sequence[DisplayList | str], *, ignore_sequence: bool = False) -> None` — function (provisional) [source](../../python/avui/testing/golden.py)
 - `avui.testing.assert_plain_text(actual: HeadlessBackend | str, expected: str, *, trailing: TrailingSpacePolicy = avui.backend.headless.TrailingSpacePolicy.TRIM) -> None` — function (provisional) [source](../../python/avui/testing/golden.py)
+
+## `avui.widgets`
+
 - `avui.widgets.AGENT_PROFILE_WIDGET_NAMES` — value (provisional) [source](../../python/avui/widgets/builtins.py)
 - `avui.widgets.APPROVAL_PRESENTER_RETRY_MS` — value (provisional) [source](../../python/avui/widgets/agent_approval.py)
 - `avui.widgets.AgentApproval(config: WidgetConfig) -> None` — class (provisional) [source](../../python/avui/widgets/agent_approval.py)

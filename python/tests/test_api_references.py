@@ -6,6 +6,7 @@ generated from the same manifests the classification gates verify.
 
 from __future__ import annotations
 
+import json
 import runpy
 import sys
 from pathlib import Path
@@ -26,6 +27,22 @@ def test_reference_files_exist_and_declare_generation() -> None:
         head = document.read_text(encoding="utf-8")[:400]
         assert "Generated from" in head
         assert "Do not edit by hand" in head
+
+
+def test_python_exports_are_grouped_by_their_public_import_path() -> None:
+    code = runpy.run_path(str(SCRIPT), run_name="not_main")
+    manifest = json.loads(code["PYTHON_MANIFEST"].read_text(encoding="utf-8"))
+    document = code["render_python"](manifest)
+    sections = document.split("\n## `")[1:]
+    assert len(sections) == len(manifest["curated_modules"])
+    for section in sections:
+        module, _, body = section.partition("`\n")
+        assert module in manifest["curated_modules"]
+        names = [entry["name"] for entry in manifest["symbols"]
+                 if entry["name"].rpartition(".")[0] == module]
+        assert names
+        assert body.count("- `") == len(names)
+        assert all(f"- `{name}" in body for name in names)
 
 
 def test_python_signature_preserves_the_call_contract() -> None:
