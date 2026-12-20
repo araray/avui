@@ -11,9 +11,8 @@ per-call deadline (RUN-052) armed on the application's ``VirtualClock``.
 The parent reports fixed scalar progress per handle (RUN-051), the
 progress observer moves the lane bars on queue drain, and the dispatch
 frame is captured before any clock advance so the spinner rests at its
-first frame. Everything is byte-deterministic: the runtime clock never
-reads wall time, the job data is synthetic, and the payload is pure
-int64 arithmetic.
+first frame. The headless run models two stalled jobs so that processor
+speed cannot change which job finishes before the virtual deadline.
 
 Run it:
 
@@ -35,6 +34,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+import threading
 
 import worker_forge  # self-import: the CPU payload must be importable, not __main__
 
@@ -49,6 +49,7 @@ from avui.runtime import (
     VirtualClock,
     WorkerDeadlineExceededError,
     WorkerHandle,
+    WorkerState,
 )
 from avui.widget import PresentationState, WidgetConfig, WidgetTree, WidgetTreeConfig
 from avui.widgets import (
@@ -101,6 +102,15 @@ def forge_payload(payload: dict) -> dict:
         for x in range(edge):
             digest = (digest + (x * 131 + y * 137) % 251) % 65536
     return {"job": job, "cells": edge * edge, "digest": digest, "tally": tally}
+
+
+def stalled_payload(payload: dict) -> dict:
+    """Model a CPU child that finishes the math but never returns its result."""
+    forge_payload(payload)
+    # Only the child parks. The supervisor cancels delta and expires echo.
+    # This upper bound turns a missing cancellation into a clear failure.
+    threading.Event().wait(30)
+    raise RuntimeError("forge supervisor did not stop the stalled child")
 
 
 def _framed(identifier: str, title: str, child, footer: str = "") -> Frame:
@@ -213,17 +223,26 @@ def _bind_tree(application: Application, pipeline: FramePipeline) -> WidgetTree:
 async def _dispatch(
     workers: ApplicationWorkers,
     echo_deadline_ms: int = ECHO_DEADLINE_MS,
+    *,
+    headless: bool = False,
 ) -> dict[str, WorkerHandle]:
     """Start all six jobs; return their handles keyed by job name."""
     handles: dict[str, WorkerHandle] = {}
-    for job, _kind, edge, grind, _progress in JOBS:
+    # Admit the stalled jobs last so even a one-process pool can finish
+    # every successful job. Display order is always the order in JOBS.
+    jobs = sorted(JOBS, key=lambda row: row[0] in (DELTA_JOB, ECHO_JOB)) if headless else JOBS
+    for job, _kind, edge, grind, _progress in jobs:
+        stalled = headless and job in (DELTA_JOB, ECHO_JOB)
         handles[job] = await workers.start_cpu(
-            worker_forge.forge_payload,
+            worker_forge.stalled_payload if stalled else worker_forge.forge_payload,
             {"job": job, "edge": edge, "grind": grind},
             name=job,
             group="forge",
             deadline_ms=echo_deadline_ms if job == ECHO_JOB else None,
         )
+    async with asyncio.timeout(10):
+        while any(handle.state == WorkerState.PENDING for handle in handles.values()):
+            await asyncio.sleep(0)
     return handles
 
 
@@ -342,10 +361,7 @@ async def run_headless() -> None:
     workers.add_progress_observer(on_progress)
     await application.async_runtime.start()
 
-    handles = await _dispatch(workers)
-    for _ in range(8):
-        # Let every drive coroutine enter before any progress is reported.
-        await asyncio.sleep(0)
+    handles = await _dispatch(workers, headless=True)
     _report_dispatch_progress(handles)
     application.drain(4096)
     # Captured at virtual t=0: every lane fed, every row still "running",
@@ -358,9 +374,7 @@ async def run_headless() -> None:
         raise RuntimeError("forge cancel for delta was refused")
 
     # The four cast jobs finish on real time while the virtual clock
-    # rests at zero, so echo's 50 ms deadline cannot fire early. Echo's
-    # 8M grind strictly outlasts the 1.5M cast jobs, so once these four
-    # are home, echo is the only job still mid-run.
+    # rests at zero. Echo stays pending until the writer advances time.
     for job in ("alpha", "bravo", "charlie", "foxtrot"):
         await handles[job]
 
@@ -418,8 +432,6 @@ async def run_live_scene() -> None:
     # The real clock cannot hold the deadline at zero, so echo gets a
     # wide enough budget for the cast jobs to finish before it expires.
     handles = await _dispatch(workers, echo_deadline_ms=LIVE_ECHO_DEADLINE_MS)
-    for _ in range(8):
-        await asyncio.sleep(0)
     _report_dispatch_progress(handles)
     handles[DELTA_JOB].cancel()
     async with asyncio.timeout(20):

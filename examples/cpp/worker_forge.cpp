@@ -3,7 +3,7 @@
 // virtual clock, compared byte-for-byte against the golden fixture the
 // Python twin captured. The Python side drives spawn-isolated CPU child
 // processes; the public C++ seam runs the same payload on the
-// application's in-process WidgetWorkerFacility executor threads. On
+// in-process WidgetWorkerFacility with a controlled dispatch queue. On
 // success the fixture bytes are printed to stdout; on mismatch a diff
 // summary goes to stderr and the exit code is nonzero.
 #include <algorithm>
@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -341,7 +342,22 @@ std::string render_forge() {
     pipeline.set_layout_root(&root_ref, &layout);
     app.drain(4096);
 
-    avui::WidgetWorkerFacility& facility = app.widget_workers();
+    // Hold the two executor lanes until the writer has captured dispatch,
+    // cancelled delta and delivered echo's virtual deadline. A fast CPU or
+    // a slow first paint must not decide which jobs beat the clock.
+    auto executor = std::make_shared<avui::ThreadExecutor>(2);
+    std::promise<void> dispatch;
+    const auto ready = dispatch.get_future().share();
+    for (int lane = 0; lane < 2; ++lane) {
+        if (!executor->try_submit([ready] { ready.wait(); })) {
+            throw std::runtime_error("forge dispatch gate was refused");
+        }
+    }
+    // Destroy the facility before callback state, then the promise before
+    // the executor. A broken promise also releases the lanes on error.
+    std::vector<ForgeCall> calls;
+    calls.reserve(kJobs.size());
+    avui::WidgetWorkerFacility facility(app.queue(), app.scheduler(), executor);
     const avui::WidgetWorkerRegistrationResult registered =
         facility.registry().add<&forge_payload>(
             "worker_forge.forge_payload", "origin");
@@ -358,8 +374,6 @@ std::string render_forge() {
             }
         });
 
-    std::vector<ForgeCall> calls;
-    calls.reserve(kJobs.size());
     for (std::size_t index = 0; index < kJobs.size(); ++index) {
         const ForgeJob& job = kJobs[index];
         ForgeCall call;
@@ -427,11 +441,11 @@ std::string render_forge() {
         throw std::runtime_error("forge cancel for delta did not land");
     }
 
-    // The advance releases echo's deadline (virtual 50 ms) and three
-    // spinner ticks, none captured by a frame. The entered payload keeps
-    // grinding; its typed deadline completion is posted once it returns.
+    // Expire echo while it is pending, then let the remaining jobs run.
+    // The three intervening spinner ticks are not captured by a frame.
     clock.advance_ms(kClockAdvanceMs);
     app.drain(4096);
+    dispatch.set_value();
 
     const auto collected = [&calls]() {
         std::size_t ok_seen = 0;

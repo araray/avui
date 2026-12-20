@@ -195,6 +195,17 @@ PYTHONPATH=python python examples/python/i18n_hello.py
 | [`cpp/terminal_probe.cpp`](cpp/terminal_probe.cpp) | The Python `terminal_probe` report in C++: the same capability walk over `avui::backend` capabilities rendered page by page — output byte-verified against the golden fixture at startup |
 | [`cpp/i18n_hello.cpp`](cpp/i18n_hello.cpp) | The Python `i18n_hello` wall in C++: the same builtin catalog, demo catalogs, plural families and duration formats through `avui::i18n` — output byte-verified against the golden fixture at startup |
 
+**Reading the Worker Forge frames.** In the first frame all six jobs
+report progress. In the second, four succeed, Delta is cancelled and
+Echo misses its 50 ms deadline. The two headless programs control when
+work can finish. C++ holds the executor until the writer delivers the
+cancellation and advances virtual time. Python lets four spawned jobs
+finish while the two supervised children wait for the parent to stop
+them. This keeps the result independent of CPU speed. Compare either
+program's output with [the shared frame](fixtures/worker-forge-frame.txt).
+Use `python examples/python/worker_forge.py --live` from the repository
+root with AVUI installed to run the payloads on the wall clock.
+
 Examples build by default through `AVUI_BUILD_EXAMPLES`:
 
 ```sh
