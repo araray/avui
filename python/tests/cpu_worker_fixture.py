@@ -37,8 +37,17 @@ def inspect_environment(value: object) -> object:
     }
 
 
+def _publish_pid(started_path: str) -> None:
+    # The parent treats existence as readiness and immediately parses the PID.
+    # Write the complete marker before making its name visible.
+    marker = Path(started_path)
+    temporary = marker.with_name(f".{marker.name}.{os.getpid()}")
+    temporary.write_text(str(os.getpid()), encoding="ascii")
+    temporary.replace(marker)
+
+
 def wait_for_release(started_path: str, release_path: str) -> int:
-    Path(started_path).write_text(str(os.getpid()), encoding="ascii")
+    _publish_pid(started_path)
     deadline = time.monotonic() + 10
     while not Path(release_path).exists():
         if time.monotonic() >= deadline:
@@ -50,7 +59,7 @@ def wait_for_release(started_path: str, release_path: str) -> int:
 def ignore_termination(started_path: str) -> None:
     if os.name == "posix":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    Path(started_path).write_text(str(os.getpid()), encoding="ascii")
+    _publish_pid(started_path)
     while True:
         time.sleep(0.05)
 
