@@ -175,6 +175,42 @@ overwrite control.
 
 [![Capture, store, reconstruct and compare a frame](../assets/diagrams/record.svg)](../assets/diagrams/record.png)
 
+#### Keep agent traffic with a display recording
+
+An instrumented adapter can hand an application recorder a completed
+`ProtocolRecorder` for each MCP or AHP session. Collect the translated
+requests, outcomes and approval decisions in the order they happened.
+An AHP integration also records snapshots, accepted actions and
+reconciliation. While both recorders are live, call
+`capture_protocol` once per session. Use the same redaction policy for
+each recorder. A session that still needs stronger filtering is refused
+to avoid silently changing the payload commitments.
+
+```python
+# application_recorder and session_recorder were supplied by the host.
+if not application_recorder.capture_protocol(session_recorder):
+    raise RuntimeError("recording size limit reached")
+application_recorder.finalize(path)
+session = load_recording(path).protocol[session_recorder.header.session_id]
+report = replay_protocol(session, hooks)
+```
+
+The equivalent C++ entry point is
+`ApplicationRecorder::capture_protocol(const control::ProtocolRecorder&)`.
+The outer recording reserves space for the whole verified session or
+marks truncation. Decoders verify the outer digest, each embedded
+digest, the application identity and the key under `protocol`.
+Duplicate session IDs fail at capture. Earlier recordings with no
+protocol section still load.
+
+Use [the complete replay example](../../python/tests/test_control_protocol_recording.py)
+for the imports and the fresh dispatcher hooks. Ordinary display replay
+validates the embedded data. Replaying an agent conversation requires
+`replay_protocol` with hooks for the target application. It resolves
+approvals from recorded decisions and verifies destructive results as
+stubs by default. The live opt-in is explicit in the replay report.
+Launching a YAML dashboard alone does not open a protocol peer.
+
 ### `avui replay PATH [--replay-mode {auto,stored,reconstruct}] [--interactive] [--trust STANCE] [--ascii] [--colors TIER] [--format {text,json}]`
 
 Verify or scrub a recording without live sources. Exactly equivalent to

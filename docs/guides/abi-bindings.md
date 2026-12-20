@@ -38,20 +38,24 @@ and prefers the newer nlohmann on hosts with an old system copy.
 Each program writes a deterministic report. Use
 [the parameterized test](../../python/tests/test_polyglot_examples.py)
 to see exactly which runners participate and how bytes are compared.
-First stage the shared objects. Rust also looks for a static archive via
-[its build script](../../bindings/rust/avui-sys/build.rs). On the Linux
-audit host the staging script needed the CLI include directory as well as
-the generated catalog headers. Start at the repository root with a configured
-CMake build and a Python environment containing pytest.
+From the repository root, run the whole comparison with an environment
+that has AVUI and pytest installed.
 
 ```sh
-bash bindings/scripts/stage-native.sh
-AVUI_GENERATED_INCLUDE="$PWD/build/cpp/generated" CPLUS_INCLUDE_PATH="$PWD/cpp/apps" \
-  bash bindings/rust/scripts/build_native.sh
-export AVUI_C_LIB_DIR="$PWD/bindings/rust/target/native"
-bash bindings/c/run_one.sh 03_headless_terminal
-bash bindings/rust/run_one.sh 03_headless_terminal
 python -m pytest -q python/tests/test_polyglot_examples.py -rs
+```
+
+The session fixture builds the core, configuration and C facade libraries
+once. It checks the three files in `bindings/.native` and the revision
+in `staging.stamp` before running the programs. A cold build has its own
+1,800-second limit, adjustable with `AVUI_STAGING_TIMEOUT`. Each example
+still gets 90 seconds. This keeps a compiler failure separate from a
+hung example. For a single manual comparison on Linux, use the same
+shared directory in Rust.
+
+```sh
+bash bindings/c/run_one.sh 03_headless_terminal
+AVUI_C_SHARED_DIR="$PWD/bindings/.native" bash bindings/rust/run_one.sh 03_headless_terminal
 ```
 
 The runners live under `bindings/{c,rust,go-cgo,java,node,pascal}`.
@@ -66,12 +70,13 @@ claiming six-language coverage. The full matrix has 30 cases.
 | `04_contracts` | Which layer validates the input and projects the error |
 | `05_diagnostics` | Bounded status and diagnostic text |
 
-A cold shared build may outlast the test's 90-second per-process limit.
-Run staging separately and keep the archive and headers from the same checkout.
-If Rust reports unresolved `avui_error_*` symbols, inspect `AVUI_C_LIB_DIR`
-and the presence of `libavui_c.a`. For cgo, check `go env GOROOT` and that
-the selected `go` binary belongs to that tree. The Go client that loads
-the shared library is [go-cgo](../../bindings/go-cgo/).
+The default [Rust build](../../bindings/rust/avui-sys/build.rs) still
+uses a static archive for consumers. After staging, run
+`bash bindings/rust/scripts/build_native.sh`. The recipe includes the
+CLI headers and discovers the generated catalogs in the staged or
+default build. A custom catalog directory can be specified through
+`AVUI_GENERATED_INCLUDE`. For cgo, the runner asks for one valid
+`GOROOT` under the C locale and uses that toolchain’s own binary.
 
 ## C# (`bindings/dotnet`)
 
@@ -90,19 +95,38 @@ toolchain install closed.)
 
 ## Out-of-process host
 
-[The pure-Go host client](../../bindings/go-host/) talks to a child using
-a framed protocol. Its [build script](../../bindings/go-host/scripts/build-host-child.sh)
-links the [host test child](../../cpp/tests/host/host_child_main.cpp).
-It expects native archives including the adapter library. Set `AVUI_LIBDIR`
-when they are outside `build/cpp`. Enabling adapters builds the adapter
-library. The normal CMake installation does not supply a production
-`avui-host` executable.
+A POSIX build with the CLI and ANSI/VT backend enables the
+[production child](../../cpp/apps/avui_host.cpp). CMake installs
+`avui-host` beside `avui-run`. A launcher starts it with the YAML file
+as the first argument and passes a connected local socket. Add
+`--headless` to operate without a controlling terminal.
 
-When assessing a deployment, exercise the handshake and admission limit,
-disconnect the peer with an operation pending and check who reaps the child.
-The native [process tests](../../cpp/tests/host/test_host_process.cpp)
-exercise failure paths. A successful loopback with the helper establishes
-framing compatibility for that fixture.
+| Phase | What the parent and child exchange |
+|---|---|
+| Launch | The [native spawner](../../cpp/include/avui/host/process.hpp) passes a socketpair descriptor and the expected parent PID. In stdio mode the channel is a full-duplex socket on fd 0 |
+| Negotiate | Send a Schema 4.1 HELLO with role `host-client`, version `1.0`, `codec:json` and the requested read grants. Check the WELCOME intersection |
+| Inspect | Send a HOST_OP with a control envelope. The installed child admits `inspect` and `get` and binds identity on the server. Mutating calls return `capability.denied` before any approval |
+| Close | Close the channel and wait for the child. Live mode opens `/dev/tty` independently and restores it on shutdown, including loss of the parent |
+
+The application runs with restricted trust, shell execution disabled
+and persistence off. A live child needs a controlling terminal.
+Terminal output never belongs in a protocol frame. The host does not
+accept an arbitrary stdin text pipe.
+
+The [integration test](../../python/tests/test_native_host.py) is a compact
+launcher and wire-format example. To check an installed build, point the
+test at its executable. It runs the headless and live paths, then exits a
+parent while keeping a copy of the IPC socket open. It compares terminal
+attributes before and after each run and checks the actual scene text.
+
+```sh
+AVUI_HOST_BINARY="$PWD/build/prefix/bin/avui-host" python -m pytest -q python/tests/test_native_host.py -rs
+```
+
+The [Go host binding](../../bindings/go-host/) also uses the framed
+protocol. Its [fault-injection helper](../../cpp/tests/host/host_child_main.cpp)
+remains a separate test program with deliberate hang and crash modes.
+Keep that helper out of production launch commands.
 
 ## What to read next
 
