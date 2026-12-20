@@ -84,11 +84,13 @@ def _diff_row(
     old: Canvas, new: Canvas, y: int, x_begin: int, x_end: int
 ) -> list[DiffRun]:
     width = old.size.width
-    changed = [False] * width
-    for x in range(x_begin, x_end):
-        changed[x] = old.cell(Point(x, y)) != new.cell(Point(x, y))
-    if not any(changed):
+    previous = old._row_slice(y, x_begin, x_end)
+    current = new._row_slice(y, x_begin, x_end)
+    if previous == current:
         return []
+    changed = [False] * width
+    for index, cell in enumerate(current):
+        changed[x_begin + index] = previous[index] != cell
     _extend_wide_footprints(changed, old, new, y)
 
     runs: list[DiffRun] = []

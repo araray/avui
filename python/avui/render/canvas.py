@@ -27,7 +27,9 @@ class Canvas:
             raise TypeError("Canvas size must be a Size")
         self._size = size
         cell_count = size.width * size.height
-        self._cells = [Cell.blank() for _ in range(cell_count)]
+        # A blank is immutable and has no metadata. Writes replace slots,
+        # so an empty viewport needs only one cell and one style.
+        self._cells = [Cell.blank()] * cell_count
         self._touched = [False] * cell_count
 
     @property
@@ -100,7 +102,7 @@ class Canvas:
 
     def clear(self, style: Style | None = None) -> None:
         blank = Cell.blank(style)
-        self._cells = [blank for _ in self._cells]
+        self._cells = [blank] * len(self._cells)
         self._touched = [True] * len(self._touched)
 
     def merge_style(self, style: Style) -> None:
@@ -109,13 +111,21 @@ class Canvas:
         ]
 
     def copy(self) -> Canvas:
-        copied = Canvas(self._size)
-        # Cells are frozen dataclasses; sharing them is safe and turns
-        # every begin_transaction() from a full-buffer deepcopy into a
-        # list-container copy (the hot commit path).
+        # Copy both storage lists directly. Constructing a fresh viewport
+        # here would immediately discard its cells and touch map.
+        copied = Canvas.__new__(Canvas)
+        copied._size = self._size
         copied._cells = self._cells.copy()
         copied._touched = self._touched.copy()
         return copied
+
+    def _row_slice(self, y: int, begin: int, end: int) -> list[Cell]:
+        """Read a checked horizontal span without building a Point per cell."""
+        width = self._size.width
+        if not (0 <= y < self._size.height and 0 <= begin <= end <= width):
+            raise IndexError("span outside AVUI Canvas")
+        offset = y * width
+        return self._cells[offset + begin : offset + end]
 
     def rows(self) -> tuple[tuple[Cell, ...], ...]:
         width = self._size.width

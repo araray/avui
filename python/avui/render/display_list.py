@@ -402,9 +402,10 @@ def display_list_from_canvas(canvas: Canvas) -> DisplayList:
     operations: list[Op] = []
     blank = Cell.blank()
     for y in range(canvas.size.height):
+        row = canvas._row_slice(y, 0, canvas.size.width)
         x = 0
-        while x < canvas.size.width:
-            lead = canvas.cell(Point(x, y))
+        while x < len(row):
+            lead = row[x]
             if lead == blank and not lead.continuation:
                 x += 1
                 continue
@@ -412,8 +413,8 @@ def display_list_from_canvas(canvas: Canvas) -> DisplayList:
             start = x
             style = lead.style
             x += 1
-            while x < canvas.size.width:
-                cell = canvas.cell(Point(x, y))
+            while x < len(row):
+                cell = row[x]
                 if cell.continuation:
                     cells.append(cell)
                     x += 1

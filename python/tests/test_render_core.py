@@ -42,6 +42,27 @@ def test_geometry_is_non_negative_and_half_open() -> None:
     )
 
 
+def test_canvas_copy_and_partial_diff_keep_row_and_touch_boundaries() -> None:
+    original = Canvas(Size(6, 3))
+    original.set_cell(Point(3, 1), Cell.wide_lead("波"))
+    edited = original.copy()
+    edited.set_cell(Point(4, 1), Cell("!"))
+    edited.set_cell(Point(0, 2), Cell("x"))
+    assert original.cell(Point(4, 1)).continuation
+    assert original.cell(Point(0, 2)) == Cell.blank()
+    assert not original.touched(Point(0, 2))
+    assert edited.touched(Point(0, 2))
+
+    damage = DamageSet(original.size)
+    damage.add(Rect.from_xywh(4, 1, 1, 1))
+    patch = diff_frames(original, edited, damage)
+    apply_transaction(original, patch)
+    assert original.cell(Point(3, 1)) == Cell.blank()
+    assert original.cell(Point(4, 1)) == Cell("!")
+    assert original.cell(Point(0, 2)) == Cell.blank()
+    assert display_list_from_canvas(original).ops[0].at == Point(4, 1)
+
+
 def test_canvas_wide_writes_clear_both_halves_atomically() -> None:
     canvas = Canvas(Size(10, 2))
     canvas.set_cell(Point(3, 0), Cell.wide_lead("你"))
