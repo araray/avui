@@ -18,6 +18,8 @@ from pathlib import Path
 import pty
 import signal
 import struct
+import subprocess
+import sys
 import termios
 import threading
 import time
@@ -843,22 +845,6 @@ def _read_marker_line(
     return head, bytes(tail).split(b"\n")[0]
 
 
-def _reap(pid: int, timeout_s: float = 10.0) -> int:
-    deadline = time.monotonic() + timeout_s
-    status = 0
-    while time.monotonic() < deadline:
-        try:
-            reaped, status = os.waitpid(pid, os.WNOHANG)
-        except ChildProcessError:
-            return 0
-        if reaped:
-            return status
-        time.sleep(0.01)
-    os.kill(pid, signal.SIGKILL)
-    _, status = os.waitpid(pid, 0)
-    return status
-
-
 def test_real_pty_stop_continue_restores_cooked_and_renegotiates() -> None:
     # AVUI-PORT-012 acceptance: a forked worker owning the pty as its
     # controlling terminal is really stopped and continued. The middle
@@ -869,10 +855,15 @@ def test_real_pty_stop_continue_restores_cooked_and_renegotiates() -> None:
     # repaints.
     with PtyPair() as pair:
         cooked_before = termios.tcgetattr(pair.slave)
-        pid = os.fork()
-        if pid == 0:
-            _stop_continue_relay(pair.slave)
-            os._exit(1)
+        # A full pytest process may already own threads. Start the relay
+        # in a clean interpreter before it forks its same-session worker.
+        # Only the slave end of this PTY belongs to the relay.
+        script = Path(__file__).resolve()
+        relay = subprocess.Popen(
+            [sys.executable, str(script), str(pair.slave)],
+            pass_fds=(pair.slave,),
+            env={**os.environ, "PYTHONPATH": str(script.parents[1])},
+        )
         worker_pid = 0
         try:
             pre, ready_line = _read_marker_line(pair.master, b"CHILD:READY:")
@@ -891,9 +882,8 @@ def test_real_pty_stop_continue_restores_cooked_and_renegotiates() -> None:
             assert b"Z" in post
             raw = termios.tcgetattr(pair.slave)
             assert raw[3] & (termios.ECHO | termios.ICANON | termios.ISIG) == 0
-            exit_status = _reap(pid)
-            assert os.WIFEXITED(exit_status)
-            assert os.WEXITSTATUS(exit_status) == 0
+            assert relay.wait(timeout=10) == 0
+            worker_pid = 0  # Already reaped by the relay.
         finally:
             # The worker dies first: killing the relay alone would orphan
             # the worker's group and let it linger.
@@ -903,15 +893,9 @@ def test_real_pty_stop_continue_restores_cooked_and_renegotiates() -> None:
                         os.killpg(worker_pid, kill_signal)
                     except ProcessLookupError:
                         break
-            for kill_signal in (signal.SIGCONT, signal.SIGKILL):
-                try:
-                    os.kill(pid, kill_signal)
-                except ProcessLookupError:
-                    break
-            try:
-                os.waitpid(pid, 0)
-            except ChildProcessError:
-                pass
+            if relay.poll() is None:
+                relay.kill()
+                relay.wait(timeout=10)
 
 
 PTY_STARTUP = b"\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m"
@@ -1155,3 +1139,7 @@ def test_backend_pty_pixel_mouse_decodes_reported_geometry(
         leave = _drain(pair.master)
         assert b"\x1b[?1016l" in leave
         assert b"\x1b[?2026l\x1b[?2048l" in leave
+
+
+if __name__ == "__main__":
+    _stop_continue_relay(int(sys.argv[1]))
