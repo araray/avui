@@ -99,6 +99,7 @@ def test_constructs_every_checked_declarative_application() -> None:
     assert counts == {
         "dashboard.yaml": 6,
         "disk_usage.yaml": 5,
+        "disco.yaml": 0,
         "environment_browser.yaml": 4,
         "farol.yaml": 14,
         "git_activity.yaml": 3,
@@ -106,6 +107,7 @@ def test_constructs_every_checked_declarative_application() -> None:
         "live_stream.yaml": 6,
         "morning_briefing.yaml": 9,
         "process_monitor.yaml": 4,
+        "travessia.yaml": 0,
         "user_accounts.yaml": 3,
     }
 

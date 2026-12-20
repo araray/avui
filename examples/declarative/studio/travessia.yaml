@@ -1,0 +1,106 @@
+# Travessia • a two-sided ferry ticket. All actions stay inside AVUI.
+# Run with --theme sul --trust trusted --colors truecolor.
+schema: avui.app/v1
+application: {name: Travessia, id: org.avui.travessia, profile: trusted}
+
+commands:
+  quit: {command: command:app.quit}
+  bicycle: {command: command:form.toggle, args: {widget: widget:bike}}
+  cross: {command: command:view.next}
+
+# "when" uses a focused-widget tag query. Both gates carry the same pair.
+# The ticket checkbox has "ticket" alone and keeps Ctrl+G inactive.
+keymaps:
+  - {key: Ctrl+X, command: command:quit}
+  - {key: Ctrl+B, command: command:bicycle, when: "ticket,outbound"}
+  - {key: Ctrl+G, command: command:cross, when: "ticket,gate"}
+
+themes:
+  - name: sul
+    styles:
+      glyphs: {requested: light, sets: [ascii, light]}
+      defaults: {fg: {r: 255, g: 228, b: 180}, bg: {r: 14, g: 20, b: 46}}
+      overlays:
+        focus: {attrs: [reverse, bold]}
+      rules:
+        - {selector: ".sun", style: {fg: {r: 255, g: 198, b: 65}, attrs: [bold]}}
+        - {selector: ".coral", style: {fg: {r: 255, g: 119, b: 97}, attrs: [bold]}}
+        - {selector: ".tide", style: {fg: {r: 97, g: 229, b: 213}, attrs: [bold]}}
+        - {selector: ".pier", style: {fg: {r: 25, g: 25, b: 50}, bg: {r: 255, g: 166, b: 77}, attrs: [bold]}}
+        - {selector: ".night", style: {fg: {r: 32, g: 23, b: 66}, bg: {r: 177, g: 158, b: 255}, attrs: [bold]}}
+        - {selector: ".violet", style: {fg: {r: 191, g: 164, b: 255}}}
+        - {selector: "Button.ticket.gate", style: {fg: {r: 112, g: 242, b: 198}, attrs: [bold]}}
+
+views:
+  main:
+    focus: embarcar
+    children:
+      - type: stack
+        id: departure
+        tracks: ["cells(1)", "cells(9)", "cells(6)", "cells(1)", "cells(1)", "cells(1)", "cells(1)"]
+        children:
+          - type: status-bar
+            id: outward
+            tags: [pier, route]
+            fields:
+              - {id: name, text: "  TRAVESSIA     •     PORTO ALEGRE    →    GUAÍBA", width: flex}
+              - {id: side, text: "IDA    01 / 02  ", width: auto, align: right}
+          - type: stack
+            id: sailboat
+            tags: [postcard]
+            children:
+              - {type: label, id: sky, tags: [sun, art], align: center, text: "    ·       ✦                  ▄▄▄▄       "}
+              - {type: label, id: flag, tags: [sun, art], align: center, text: "           ⌁       ▐██▌     ▄████████▄    "}
+              - {type: label, id: mast, tags: [sun, art], align: center, text: "     ⌁           ▄█▐▄       ▀████████▀    "}
+              - {type: label, id: sail, tags: [art], align: center, text: "               ▄███▐██▄        ▀▀▀▀       "}
+              - {type: label, id: jib, tags: [art], align: center, text: "             ▄█████▐████▄                 "}
+              - {type: label, id: hull, tags: [coral, art], align: center, text: "           ▀███████████████▀              "}
+              - {type: label, id: sea, tags: [tide, art], align: center, text: "  ────   ────   ───────────   ───   ────  "}
+              - {type: label, id: wake, tags: [violet, art], align: center, text: "     ───   ───      ─────     ────    ─   "}
+          - type: frame
+            id: pass
+            tags: [sun]
+            title: "  BILHETE    /    051  "
+            footer: "  Cais do Porto  "
+            padding: 1
+            children:
+              - type: stack
+                id: ticket-controls
+                children:
+                  - {type: button, id: embarcar, tags: [ticket, gate, outbound], text: "EMBARCAR    →    Cross the lake", command: command:cross}
+                  - {type: checkbox, id: bike, tags: [ticket, outbound, coral], label: "Levar bicicleta   /   Bring a bike"}
+          - {type: label, id: seam, tags: [violet], text: "  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·"}
+          - {type: label, id: lesson, tags: [tide], text: "  Ctrl+G crosses only while the gate has focus."}
+          - {type: label, id: keys, text: "  Ctrl+B   bring a bike     Ctrl+G   board      Ctrl+X   quit"}
+          - {type: label, id: caption, tags: [coral], text: "  ◈   AVUI     /     One lake, two views, no external calls."}
+
+  return:
+    focus: voltar
+    children:
+      - type: stack
+        id: arrival
+        children:
+          - type: status-bar
+            id: homeward
+            tags: [night, route]
+            fields:
+              - {id: name, text: "  TRAVESSIA     •     GUAÍBA    →    PORTO ALEGRE", width: flex}
+              - {id: side, text: "VOLTA    02 / 02  ", width: auto, align: right}
+          - {type: label, id: welcome, tags: [violet], text: "CHEGAMOS    /    THE OTHER SHORE", align: center}
+          - {type: label, id: star, tags: [sun, art], text: "  ·         ✦            ·                    ✧      ", align: center}
+          - {type: label, id: moon, tags: [sun, art], text: "     ▄██▀      ·                  ✦                  ", align: center}
+          - {type: label, id: beam, tags: [sun, art], text: "     ▀███▄                  ▄█▄      ·          ✦    ", align: center}
+          - {type: label, id: town, tags: [violet, art], text: "  ▄▄  ▄▄          ▄▄   ▄▄▄  █ █    ▄▄▄▄     ▄▄     ▄▄", align: center}
+          - {type: label, id: windows, tags: [coral, art], text: " ▄██▄▄███▄ ▄▄  ▄█████▄▄█ █▄▄█ █▄▄▄██  ██▄▄▄████▄ ▄███", align: center}
+          - {type: label, id: reflection, tags: [tide, art], text: "  ───   ─────   ────  ───   ──────  ───   ───    ─── ", align: center}
+          - {type: label, id: current, tags: [violet, art], text: "     ─────  ───    ───    ───   ────────    ────     ", align: center}
+          - type: frame
+            id: dock
+            title: "  NOITE   /   NIGHT SAILING  "
+            tags: [violet]
+            padding: 1
+            children:
+              - {type: button, id: voltar, tags: [ticket, gate], text: "VOLTAR    →    Return to Porto Alegre", command: command:cross}
+          - {type: label, id: lights, tags: [sun], text: "  ✦    A lua já saiu.   /   The moon is up."}
+          - {type: label, id: stamp, tags: [coral], text: "  ──    GUAÍBA    ◆    BILHETE 051    ◆    PORTO ALEGRE    ──"}
+          - {type: label, id: return-keys, tags: [tide], text: "  Ctrl+G   return      Ctrl+X   quit"}

@@ -153,9 +153,10 @@ views:
   main:
     focus: state-table
     children:
-      - type: stack
+      - type: dock
         id: farol
-        tracks: ["cells(1)", "cells(8)", "cells(7)", fill, "cells(1)"]
+        edges: [top, top, top, fill, bottom]
+        extents: ["cells(1)", "cells(8)", "cells(7)", fill, "cells(1)"]
         children:
           - type: status-bar
             id: masthead

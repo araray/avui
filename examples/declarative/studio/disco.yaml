@@ -1,0 +1,122 @@
+# Disco • a local mixtape editor. No files, providers or audio output.
+# Run with --theme sul --trust trusted --colors truecolor.
+schema: avui.app/v1
+application: {name: Disco, id: org.avui.disco, profile: trusted}
+commands:
+  quit: {command: command:app.quit}
+  flip: {command: command:form.toggle, args: {widget: widget:shuffle}}
+  fade-now: {command: command:form.toggle, args: {widget: widget:fade}}
+keymaps:
+  - {key: Ctrl+G, command: command:flip}
+  - {key: Ctrl+F, command: command:fade-now}
+  - {key: Ctrl+X, command: command:quit}
+
+themes:
+  - name: sul
+    styles:
+      glyphs: {requested: light, sets: [ascii, light]}
+      defaults: {fg: {r: 248, g: 228, b: 255}, bg: {r: 14, g: 20, b: 46}}
+      overlays:
+        focus: {attrs: [reverse, bold]}
+      rules:
+        - {selector: ".band", style: {fg: {r: 30, g: 12, b: 53}, bg: {r: 255, g: 128, b: 183}, attrs: [bold]}}
+        - {selector: ".soda", style: {fg: {r: 255, g: 127, b: 188}, attrs: [bold]}}
+        - {selector: ".lime", style: {fg: {r: 188, g: 243, b: 86}, attrs: [bold]}}
+        - {selector: ".ice", style: {fg: {r: 83, g: 216, b: 252}, attrs: [bold]}}
+        - {selector: ".sun", style: {fg: {r: 255, g: 197, b: 77}, attrs: [bold]}}
+        - {selector: ".grape", style: {fg: {r: 180, g: 150, b: 255}}}
+        - {selector: "#vinyl .groove", style: {fg: {r: 255, g: 142, b: 197}, bg: {r: 58, g: 32, b: 103}}}
+        - {selector: ".face", style: {fg: {r: 32, g: 14, b: 66}, bg: {r: 255, g: 197, b: 77}, attrs: [bold]}}
+
+views:
+  main:
+    focus: shuffle
+    children:
+      - type: stack
+        id: deck
+        tracks: ["cells(1)", "cells(12)", "cells(5)", "cells(1)", "cells(1)", "cells(1)"]
+        children:
+          - type: status-bar
+            id: heading
+            tags: [band]
+            fields:
+              - {id: deck, text: "  ✦    D I S C O     /     MIXTAPE CLUB", width: flex}
+              - {id: side, text: "POA   •   SIDE A    1986  ", width: auto, align: right}
+          - type: stack
+            id: studio
+            axis: horizontal
+            tracks: ["cells(33)", fill]
+            gap: 1
+            children:
+              - type: stack
+                id: vinyl
+                tracks: ["cells(1)", "cells(1)", "cells(1)", "cells(1)", "cells(1)", "cells(1)",
+                         "cells(1)", "cells(1)", "cells(1)", "cells(1)", "cells(1)", "cells(1)"]
+                tags: [cover]
+                children:
+                  - {type: label, id: top, tags: [groove], text: "   ✦         ▄▄▄▄▄▄▄         ·   "}
+                  - {type: label, id: disc1, tags: [groove], text: "         ▄█████████████▄         "}
+                  - {type: label, id: disc2, tags: [groove], text: "   ·   ▄████▀▀▀   ▀▀▀████▄   ✧   "}
+                  - {type: label, id: disc3, tags: [groove], text: "      ████▀   ▄███▄   ▀████      "}
+                  - type: stack
+                    id: smile
+                    axis: horizontal
+                    tracks: ["cells(11)", "cells(11)", "cells(11)"]
+                    children:
+                      - {type: label, id: smile-left, tags: [groove], text: "     ▐███▌ "}
+                      - {type: label, id: smile-middle, tags: [face], text: "   •   •   "}
+                      - {type: label, id: smile-right, tags: [groove], text: " ▐███▌     "}
+                  - type: stack
+                    id: grin
+                    axis: horizontal
+                    tracks: ["cells(11)", "cells(11)", "cells(11)"]
+                    children:
+                      - {type: label, id: grin-left, tags: [groove], text: "     ▐███▌ "}
+                      - {type: label, id: grin-middle, tags: [face], text: "    ▀▀▀    "}
+                      - {type: label, id: grin-right, tags: [groove], text: " ▐███▌     "}
+                  - {type: label, id: disc4, tags: [groove], text: "      ████▄           ▄████      "}
+                  - {type: label, id: disc5, tags: [groove], text: "   ✧   ▀████▄▄▄   ▄▄▄████▀   ·   "}
+                  - {type: label, id: disc6, tags: [groove], text: "         ▀█████████████▀         "}
+                  - {type: label, id: base, tags: [groove], text: "    ·        ▀▀▀▀▀▀▀        ✦    "}
+                  - {type: label, id: artist, tags: [sun], text: "BANDA BERGAMOTA", align: center}
+                  - {type: label, id: song, tags: [grape], text: "Noites na Cidade Baixa", align: center}
+              - type: frame
+                id: editor
+                title: "  01    MIX YOUR TAPE  "
+                tags: [ice]
+                padding: 1
+                children:
+                  - type: stack
+                    id: controls
+                    children:
+                      - {type: toggle, id: shuffle, tags: [mix, switch, lime], label: "Shuffle", checked: true}
+                      - {type: checkbox, id: fade, tags: [mix, switch, soda], label: "Crossfade", checked: false}
+                      - {type: label, id: mood-label, tags: [grape], text: "MOOD"}
+                      - type: radio-group
+                        id: mood
+                        tags: [mix, sun]
+                        options:
+                          - {value: sol, label: "Sol de verão"}
+                          - {value: lua, label: "Lua cheia"}
+                        value: sol
+                      - {type: label, id: dedication-label, tags: [grape], text: "DEDICATION"}
+                      - {type: text-input, id: dedication, tags: [mix, ice], mode: uncontrolled, placeholder: "Type a name…", max_length: 28}
+          - type: frame
+            id: levels
+            tags: [grape]
+            title: "  02    LEVELS    /    STATIC PREVIEW  "
+            children:
+              - type: stack
+                id: preview
+                children:
+                  - {type: progress-bar, id: bass, tags: [level, lime], value: 76, formatter: percent, label: "BASS"}
+                  - {type: progress-bar, id: synth, tags: [level, soda], value: 61, formatter: percent, label: "SYNTH"}
+                  - {type: progress-bar, id: drums, tags: [level, ice], value: 89, formatter: percent, label: "DRUMS"}
+          - {type: label, id: keys, tags: [sun], text: "  Ctrl+G   shuffle       Ctrl+F   crossfade       F10   quit"}
+          - {type: label, id: note, tags: [grape], text: "  Local preview   •   No playback or saved changes"}
+          - type: status-bar
+            id: footer
+            tags: [band]
+            fields:
+              - {id: title, text: "  <<    ▶    >>       Fita de verão", width: flex}
+              - {id: brand, text: "AVUI   /   YAML  ", width: auto, align: right}

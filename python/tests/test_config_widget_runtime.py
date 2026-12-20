@@ -125,6 +125,7 @@ def test_constructs_every_checked_in_declarative_example() -> None:
     assert counts == {
         "dashboard.yaml": 13,
         "disk_usage.yaml": 14,
+        "disco.yaml": 38,
         "environment_browser.yaml": 13,
         "farol.yaml": 45,
         "git_activity.yaml": 13,
@@ -132,6 +133,7 @@ def test_constructs_every_checked_in_declarative_example() -> None:
         "live_stream.yaml": 14,
         "morning_briefing.yaml": 21,
         "process_monitor.yaml": 11,
+        "travessia.yaml": 34,
         "user_accounts.yaml": 11,
     }
 

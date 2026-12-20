@@ -68,6 +68,10 @@ def test_constructs_aliases_and_keymaps_for_every_example() -> None:
         plan = plan_at(path)
         application = Application(plan.value["application"]["id"], VirtualClock())
         commands, keymap, services = command_services(application, plan)
+        # This test constructs alias graphs without mounting the views. Supply
+        # the two targets normally registered by the host and BooleanControl.
+        assert commands.register_command("view.next", "Activate next View")
+        assert commands.register_command("form.toggle", "Toggle form value")
         graph = instantiate_command_graph(plan, services)
 
         assert graph.command_order == tuple(plan.value["command_order"])
