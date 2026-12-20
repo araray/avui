@@ -283,6 +283,7 @@
         "avui::cli::apply_persistence",
         "avui::cli::apply_theme_override",
         "avui::cli::effective_run_profile",
+        "avui::cli::parse_run_colors",
         "avui::cli::trusted_capabilities"
       ],
       "tier": "public-cpp-api"
@@ -4315,10 +4316,10 @@
     "apiStability": {
       "internal": 11,
       "provisional": 986,
-      "stable": 1709
+      "stable": 1710
     },
     "headers": 229,
-    "symbols": 2706,
+    "symbols": 2707,
     "tier": {
       "generated-bindings": 0,
       "internal": 0,
@@ -6618,6 +6619,12 @@
       "header": "avui/cli/reload_command.hpp",
       "kind": "function",
       "name": "avui::cli::parse_config_reload_command"
+    },
+    {
+      "apiStability": "stable",
+      "header": "avui/cli/run_overrides.hpp",
+      "kind": "function",
+      "name": "avui::cli::parse_run_colors"
     },
     {
       "apiStability": "stable",

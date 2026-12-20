@@ -29,6 +29,7 @@
 #include <nlohmann/json.hpp>
 
 #include <avui/persistence/recording.hpp>
+#include <avui/render/style.hpp>
 
 namespace avui::cli::recording {
 
@@ -46,10 +47,15 @@ inline constexpr int kExitUsageFailure = 2;
 // CONFIG PATH <flags>` is defined as exactly `run CONFIG --record PATH
 // <flags>`, so every run flag the runner can honor rides the invocation
 // after CLI-surface validation. The shipped headless runner applies the
-// load posture (assignments, strict flags, trust/profile/no-shell
-// security, fps, ascii, theme, persistence/state); plugin discovery and
-// color/stdio flags are accepted and carried for the integrator's
-// runner, mirroring what `run`'s own headless paths consume.
+// same posture `run` derives from its flags: assignments and the strict
+// switches into validation, trust/profile/no-shell into security (the
+// allowlisted grant only under an explicit trusted stance), fps/ascii/
+// theme/persistence into the host config, colors into the headless
+// backend's capability discovery, plugin discovery through the same
+// loader `run` uses (same stderr diagnostics), and strict-stdio into the
+// host session config — inert on the headless runner's own backend (the
+// runtime skips the guard for a headless backend) but live for an
+// integrator's terminal-owning runner.
 struct RecordInvocation {
   std::filesystem::path config;
   std::filesystem::path recording_path;
@@ -73,8 +79,9 @@ struct RecordInvocation {
   bool strict = false;
   bool strict_stdio = false;
   bool ascii = false;
-  // `--colors` spelling, already validated against the choice list.
-  std::optional<std::string> colors;
+  // `--colors` spelling, already validated against the run surface's
+  // closed vocabulary ("auto" keeps no override).
+  std::optional<avui::ColorLevel> colors;
 };
 
 using RecordingRunner = std::function<avui::persistence::RecordingMetadata(

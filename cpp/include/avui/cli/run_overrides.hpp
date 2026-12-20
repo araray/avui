@@ -17,6 +17,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -24,6 +25,7 @@
 #include <avui/config/runtime_host.hpp>
 #include <avui/config/schema.hpp>
 #include <avui/config/source.hpp>
+#include <avui/render/style.hpp>
 #include <avui/style/theme.hpp>
 
 namespace avui::cli {
@@ -57,6 +59,40 @@ inline std::optional<std::string> effective_run_profile(
     bool explicit_trust, const std::optional<std::string> &profile) {
   return explicit_trust ? profile
                         : std::optional<std::string>("restricted");
+}
+
+// The --colors override of the run surface: the closed vocabulary maps to
+// its color level, with "auto" meaning no override. Returns false when the
+// spelling is unrecognized — each caller raises its own canonical
+// colors-invalid fault (the run entry through the catalog; the record
+// adapter emits the same canonical English sentence).
+inline bool parse_run_colors(std::string_view spelling,
+                            std::optional<avui::ColorLevel> &out) {
+  if (spelling == "auto") {
+    out = std::nullopt;
+    return true;
+  }
+  if (spelling == "truecolor") {
+    out = avui::ColorLevel::TrueColor;
+    return true;
+  }
+  if (spelling == "256") {
+    out = avui::ColorLevel::Colors256;
+    return true;
+  }
+  if (spelling == "16") {
+    out = avui::ColorLevel::Colors16;
+    return true;
+  }
+  if (spelling == "8") {
+    out = avui::ColorLevel::Colors8;
+    return true;
+  }
+  if (spelling == "mono") {
+    out = avui::ColorLevel::Mono;
+    return true;
+  }
+  return false;
 }
 
 // Theme-selection fault of the run surface. The composed sentence is the

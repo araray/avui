@@ -11,12 +11,14 @@
 #include <avui/cli/run_overrides.hpp>
 
 #include "cli/cli_l10n.hpp"
+#include "cli/run_plugins.hpp"
 
 #ifdef _WIN32
 #include <avui/portable/windows.hpp>
 #include <io.h>
 #endif
 
+#include <avui/backend/capabilities.hpp>
 #include <avui/backend/headless.hpp>
 #include <avui/config/composition.hpp>
 #include <avui/config/runtime_host.hpp>
@@ -573,9 +575,13 @@ std::string first_error_diagnostic(const avui::config::SourceResult &source) {
 // frame, then the shutdown handshake ends it. The run-flag surface is
 // applied exactly as `run`'s own headless paths do — assignments and the
 // strict switches into validation, trust/profile/no-shell into security
-// (the allowlisted grant only under an explicit trusted stance), and
-// fps/ascii/theme/persistence into the host config. Plugin discovery and
-// colors/stdio ride the invocation for the integrator's runner.
+// (the allowlisted grant only under an explicit trusted stance),
+// fps/ascii/theme/persistence and strict-stdio into the host config
+// (strict-stdio rides inertly here: the runtime skips the guard for a
+// headless backend, exactly like `run --render-once`), colors into the
+// headless backend's capability discovery (`run`'s override precedence:
+// --ascii forces Colors8 first), and plugin discovery through the same
+// loader `run` uses (same stderr diagnostics).
 RecordingMetadata headless_record_run(const RecordInvocation &invocation) {
   const std::filesystem::path &config_path = invocation.config;
   const std::filesystem::path &recording_path = invocation.recording_path;
@@ -632,6 +638,16 @@ RecordingMetadata headless_record_run(const RecordInvocation &invocation) {
     throw RecordingError(RecordingErrorCode::Malformed, detail);
   }
 
+  // Optional code is discovered and compatibility-checked exactly like
+  // `run`'s interactive path (same loader, same stderr diagnostics); with
+  // no `plugins` declarations the loader returns before any discovery.
+  // The registries must outlive the host below, so they are declared here.
+  avui::config::ReplAdapterRegistry repl_adapters;
+  avui::widgets::AgentCompletionRegistry agent_completions;
+  avui::cli::load_repl_adapter_plugins(
+      invocation.plugin_paths, invocation.hardened_plugins, config_path,
+      *loaded.source.document, trust, repl_adapters, agent_completions);
+
   RecordingOptions options;
   const nlohmann::json &application = loaded.plan->value.at("application");
   options.application_id = application.value("id", "avui");
@@ -641,13 +657,36 @@ RecordingMetadata headless_record_run(const RecordInvocation &invocation) {
   ApplicationRecorder recorder(std::move(options));
 
   avui::VirtualClock clock;
-  backend::HeadlessBackend backend(backend::HeadlessBackend::Config{{80, 24}});
+  // The headless backend mirrors `run`'s own headless path (render-once):
+  // discovery over the process environment with the backend identity
+  // fixed, and the explicit --colors/--ascii override winning over every
+  // discovered layer (run's precedence: --ascii forces Colors8 first).
+  avui::backend::HeadlessBackend::Config plain_config;
+  avui::backend::DiscoveryRequest discovery;
+  discovery.env = avui::backend::EnvHints::from_process_env();
+  discovery.size = plain_config.size;
+  discovery.backend_name = "headless";
+  discovery.backend_version = plain_config.backend_version;
+  discovery.terminal_cache_key = "record";
+  discovery.color_level_override =
+      invocation.ascii
+          ? std::optional<avui::ColorLevel>(avui::ColorLevel::Colors8)
+          : invocation.colors;
+  backend::HeadlessBackend backend(plain_config,
+                                   avui::backend::discover_profile(discovery));
   avui::config::RuntimeHostConfig host_config;
   host_config.activate_providers = true;
   host_config.watch_theme = false;
   host_config.target_fps = invocation.target_fps;
   host_config.force_ascii = invocation.ascii;
   host_config.approval_trusted = trust == avui::config::TrustStance::Trusted;
+  host_config.agent_completions = &agent_completions;
+  // AVUI-PLG-026/027/028: the strict-stdio guard is installed by the
+  // runtime session while a non-headless backend owns the terminal; this
+  // headless runner carries the flag inertly (the runtime skips headless),
+  // exactly like `run --render-once` — live for an integrator's
+  // terminal-owning runner through the same host-config seam.
+  host_config.session.strict_stdio = invocation.strict_stdio;
   // Theme and persistence follow `run`'s override semantics (a theme fault
   // is the same content failure `run` reports); without --no-persist the
   // enablement derives from the document, settings exactly like `run`.
@@ -736,7 +775,15 @@ int record_main(const std::filesystem::path &config,
   // rejection, then the overwrite gate.
   const std::string trust =
       validated_choice(parsed, "--trust", kTrustStances, 3, "");
-  (void)validated_choice(parsed, "--colors", kColorChoices, 6, "auto");
+  // The run surface's colors vocabulary: the same closed set `run` parses,
+  // with run's exact colors-invalid fault (python parity: parser-level
+  // value checks fire before the mode rejections below).
+  std::optional<avui::ColorLevel> colors;
+  const auto colors_spelling = flag_value(parsed, "--colors");
+  if (colors_spelling.has_value() &&
+      !avui::cli::parse_run_colors(*colors_spelling, colors)) {
+    usage_fault(translate("cli.run.colors_invalid"));
+  }
 
   RecordInvocation invocation;
   invocation.config = config;
@@ -759,7 +806,7 @@ int record_main(const std::filesystem::path &config,
   invocation.strict = has_switch(parsed, "--strict");
   invocation.strict_stdio = has_switch(parsed, "--strict-stdio");
   invocation.ascii = has_switch(parsed, "--ascii");
-  invocation.colors = flag_value(parsed, "--colors");
+  invocation.colors = colors;
   for (const std::string &assignment : parsed.assignments) {
     add_assignment(invocation, assignment);
   }

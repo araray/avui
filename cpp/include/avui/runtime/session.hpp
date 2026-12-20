@@ -15,11 +15,14 @@
 #include <thread>
 #include <utility>
 
+#include <memory>
+
 #include <avui/backend/backend.hpp>
 #include <avui/core/error.hpp>
 #include <avui/render/pipeline.hpp>
 #include <avui/runtime/application.hpp>
 #include <avui/runtime/print_above.hpp>
+#include <avui/runtime/stdio.hpp>
 
 namespace avui {
 
@@ -64,6 +67,16 @@ struct RuntimeSessionConfig {
     // structured failures counted on the lane only.
     runtime::PrintAboveWriteSink print_above_write_sink;
     runtime::PrintAboveFailureSink print_above_failure_sink;
+    // AVUI-PLG-026/027/028: strict development mode. When set, the
+    // session installs the terminal-active stdio capture while a
+    // non-headless backend owns the terminal — a headless backend never
+    // touches the terminal, so the guard is skipped there exactly as in
+    // the Python realization. Backend acquisition installs the guard,
+    // terminal restoration releases it, and managed suspension releases
+    // and reinstalls it around the external activity. Any captured
+    // write escalates through the lifecycle lane as a scheduled
+    // runtime.strict_stdio_write failure.
+    bool strict_stdio = false;
 };
 
 struct RuntimeCycle {
@@ -158,6 +171,10 @@ public:
     }
     bool backend_started() const { return backend_started_; }
     bool suspension_in_progress() const { return suspension_in_progress_; }
+    // True while the strict-stdio guard (AVUI-PLG-026/027/028) holds the
+    // process stdout/stderr. The guard exists only when the session was
+    // configured with strict_stdio and the backend is not headless.
+    bool stdio_capture_active() const;
 
 private:
     friend class TerminalSession;
@@ -170,6 +187,16 @@ private:
     void prepare_suspend_frame();
     void resume_from_suspension();
     void fail_and_shutdown(const std::string& reason) noexcept;
+    // Strict-stdio guard lifecycle (AVUI-PLG-026/027/028). Install runs
+    // in the acquire/resume step path after the backend reports its
+    // capabilities; release is idempotent and always precedes the
+    // backend's own restoration writes.
+    void install_stdio_guard();
+    void release_stdio_guard() noexcept;
+    // Shared state between the guard's violation sink (reader thread) and
+    // the posted lifecycle escalation (writer thread): the first
+    // violation is retained and raised once.
+    struct StdioEscalation;
 
     Application& app_;
     backend::Backend& backend_;
@@ -190,6 +217,8 @@ private:
     bool terminal_released_for_suspension_ = false;
     std::array<Application::StepHookId, 3> step_hooks_{};
     bool application_claimed_ = false;
+    std::unique_ptr<runtime::TerminalStdioCapture> stdio_guard_;
+    std::shared_ptr<StdioEscalation> stdio_escalation_;
 };
 
 } // namespace avui

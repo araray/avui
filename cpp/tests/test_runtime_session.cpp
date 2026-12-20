@@ -4,11 +4,20 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cstdio>
+#include <cstdlib>
+#endif
 
 #include <avui/backend/headless.hpp>
 #include <avui/render/pipeline.hpp>
@@ -427,5 +436,230 @@ TEST(RuntimeSession, LifecycleShutdownDuringSuspensionDoesNotReacquire) {
     EXPECT_FALSE(session.suspension_in_progress());
     EXPECT_EQ(fixture.backend.commits_succeeded(), 1u);
 }
+
+#if !defined(_WIN32)
+// ---------------------------------------------------------------------------
+// Strict-stdio session wiring (AVUI-PLG-026/027/028), POSIX-only: the guard's
+// descriptor layer is compile-deferred on Windows exactly as in
+// test_stdio_guard.cpp. A scripted non-headless profile drives the
+// install/release decisions deterministically — the headless transport
+// itself never writes to the raw descriptors, so no real terminal exists.
+// ---------------------------------------------------------------------------
+
+// Redirects fds 1/2 onto a private temp file standing in for the terminal,
+// so a test can prove byte-exactly what reached the raw descriptors.
+// `restore()` puts the real descriptors back so gtest failure output is
+// visible while the temp file stays available for content assertions.
+class FakeTerminal {
+public:
+    FakeTerminal() {
+        char pattern[] = "/tmp/avui_runtime_session_XXXXXX";
+        file_fd_ = ::mkstemp(pattern);
+        // The scratch lives only as its descriptor: unlink now so no name
+        // is ever left behind in /tmp, while dup2/read keep working on
+        // the open inode for as long as the object lives.
+        ::unlink(pattern);
+        real_out_ = ::dup(1);
+        real_err_ = ::dup(2);
+        ::dup2(file_fd_, 1);
+        ::dup2(file_fd_, 2);
+    }
+
+    ~FakeTerminal() {
+        restore();
+        ::close(file_fd_);
+        file_fd_ = -1;
+    }
+
+    void restore() {
+        if (restored_) {
+            return;
+        }
+        restored_ = true;
+        ::dup2(real_out_, 1);
+        ::dup2(real_err_, 2);
+        ::close(real_out_);
+        ::close(real_err_);
+        real_out_ = -1;
+        real_err_ = -1;
+    }
+
+    std::string content() {
+        std::string out;
+        char buffer[4096];
+        ::lseek(file_fd_, 0, SEEK_SET);
+        for (;;) {
+            const long received =
+                static_cast<long>(::read(file_fd_, buffer, sizeof(buffer)));
+            if (received <= 0) {
+                break;
+            }
+            out.append(buffer, static_cast<std::size_t>(received));
+        }
+        ::lseek(file_fd_, 0, SEEK_END);
+        return out;
+    }
+
+private:
+    int real_out_ = -1;
+    int real_err_ = -1;
+    int file_fd_ = -1;
+    bool restored_ = false;
+};
+
+// The headless transport carrying a scripted identity: initialize() hands
+// the session a profile whose backend name is not "headless", so the
+// strict-stdio install decision sees a terminal-owning backend while
+// every frame write stays in memory (the scripted-profile ctor forces
+// the "headless" backend name, so this override is the seam that
+// carries a non-headless identity).
+class ScriptedTerminalBackend final : public avui::backend::HeadlessBackend {
+public:
+    explicit ScriptedTerminalBackend(
+        avui::backend::HeadlessBackend::Config config)
+        : HeadlessBackend(std::move(config)) {}
+
+    const avui::backend::CapabilityProfile& initialize() override {
+        HeadlessBackend::initialize();
+        scripted_ = HeadlessBackend::capabilities();
+        scripted_.backend.name = "scripted-terminal";
+        return scripted_;
+    }
+
+private:
+    avui::backend::CapabilityProfile scripted_;
+};
+
+TEST(RuntimeSession, StrictStdioGuardIsSkippedOnHeadlessBackends) {
+    Fixture fixture;
+    avui::RuntimeSessionConfig config;
+    config.strict_stdio = true;
+    avui::RuntimeSession session{fixture.app, fixture.backend,
+                                 fixture.pipeline, config};
+    session.start();
+
+    FakeTerminal terminal;
+    EXPECT_FALSE(session.stdio_capture_active());
+    std::cout << "stray on headless\n"; // no guard: reaches the terminal
+    std::cout.flush();
+    terminal.restore();
+
+    EXPECT_NE(terminal.content().find("stray on headless"),
+              std::string::npos);
+    EXPECT_EQ(session.request_shutdown("done"), avui::PostResult::Accepted);
+    (void)session.run_cycle();
+    EXPECT_EQ(fixture.app.state(), avui::AppState::TERMINATED);
+}
+
+TEST(RuntimeSession, StrictStdioGuardEscalatesIostreamWrites) {
+    avui::VirtualClock clock;
+    avui::Application app{"strict-iostream", clock};
+    ScriptedTerminalBackend backend{
+        avui::backend::HeadlessBackend::Config{avui::Size{20, 5}}};
+    avui::render::FramePipeline pipeline{backend, clock};
+    TextRoot root;
+    pipeline.mount_ref("root", &root);
+    avui::RuntimeSessionConfig config;
+    config.strict_stdio = true;
+    avui::RuntimeSession session{app, backend, pipeline, config};
+
+    FakeTerminal terminal;
+    session.start();
+    EXPECT_TRUE(session.stdio_capture_active());
+    bool escalated = false;
+    std::string violation_code;
+    try {
+        std::cout << "stray iostream write\n";
+    } catch (const avui::Error& violation) {
+        escalated = true;
+        violation_code = std::string(violation.code());
+    }
+    std::cout.clear();
+    EXPECT_EQ(session.request_shutdown("done"), avui::PostResult::Accepted);
+    (void)session.run_cycle();
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(backend.shutdown_called());
+    EXPECT_FALSE(session.stdio_capture_active());
+    terminal.restore();
+
+    ASSERT_TRUE(escalated) << "expected the strict stdio violation";
+    EXPECT_EQ(violation_code, "runtime.strict_stdio_write");
+    EXPECT_EQ(terminal.content().find("stray iostream write"),
+              std::string::npos);
+}
+
+TEST(RuntimeSession, StrictStdioGuardEscalatesDescriptorWritesThroughTheQueue) {
+    avui::VirtualClock clock;
+    avui::Application app{"strict-descriptor", clock};
+    ScriptedTerminalBackend backend{
+        avui::backend::HeadlessBackend::Config{avui::Size{20, 5}}};
+    avui::render::FramePipeline pipeline{backend, clock};
+    TextRoot root;
+    pipeline.mount_ref("root", &root);
+    avui::RuntimeSessionConfig config;
+    config.strict_stdio = true;
+    avui::RuntimeSession session{app, backend, pipeline, config};
+
+    FakeTerminal terminal;
+    session.start();
+    EXPECT_TRUE(session.stdio_capture_active());
+    const std::string stray = "stray descriptor write\n";
+    (void)::write(1, stray.data(), stray.size());
+
+    // The guard's reader thread delivers the violation through the posted
+    // lifecycle-lane escalation; the writer thread raises it on the next
+    // cycle (python parity: the scheduled pending failure).
+    bool escalated = false;
+    std::string violation_code;
+    for (int attempt = 0; attempt < 200 && !escalated; ++attempt) {
+        if (app.queue().depth(avui::Lane::Lifecycle) > 0) {
+            try {
+                (void)session.run_cycle();
+            } catch (const avui::Error& violation) {
+                escalated = true;
+                violation_code = std::string(violation.code());
+            }
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_TRUE(backend.shutdown_called());
+    EXPECT_FALSE(session.stdio_capture_active());
+    terminal.restore();
+
+    ASSERT_TRUE(escalated) << "expected the scheduled strict stdio failure";
+    EXPECT_EQ(violation_code, "runtime.strict_stdio_write");
+    EXPECT_EQ(terminal.content().find("stray descriptor write"),
+              std::string::npos);
+}
+
+TEST(RuntimeSession, StrictStdioGuardReleasesAcrossManagedSuspension) {
+    avui::VirtualClock clock;
+    avui::Application app{"strict-suspension", clock};
+    ScriptedTerminalBackend backend{
+        avui::backend::HeadlessBackend::Config{avui::Size{20, 5}}};
+    avui::render::FramePipeline pipeline{backend, clock};
+    TextRoot root;
+    pipeline.mount_ref("root", &root);
+    avui::RuntimeSessionConfig config;
+    config.strict_stdio = true;
+    avui::RuntimeSession session{app, backend, pipeline, config};
+    session.start();
+    EXPECT_TRUE(session.stdio_capture_active());
+
+    bool released_during_activity = false;
+    session.suspend_for(
+        [&] { released_during_activity = !session.stdio_capture_active(); });
+    EXPECT_TRUE(released_during_activity);
+    EXPECT_TRUE(session.stdio_capture_active());
+    EXPECT_EQ(app.state(), avui::AppState::RUNNING);
+
+    (void)session.request_shutdown("done");
+    (void)session.run_cycle();
+    EXPECT_EQ(app.state(), avui::AppState::TERMINATED);
+    EXPECT_FALSE(session.stdio_capture_active());
+}
+#endif
 
 } // namespace

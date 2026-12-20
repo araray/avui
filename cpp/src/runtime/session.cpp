@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <utility>
+
+#include <avui/runtime/stdio.hpp>
 
 namespace avui {
 
@@ -47,6 +50,10 @@ RuntimeSession::RuntimeSession(Application& application,
                 backend_touched_ = true;
                 capabilities_ = &backend_.initialize();
                 backend_started_ = true;
+                // The guard takes the descriptors only after the backend's
+                // acquisition writes have passed (python parity:
+                // _acquire_backend).
+                install_stdio_guard();
                 effective_input_modes_ =
                     backend_.set_input_modes(config_.input_modes);
             });
@@ -67,6 +74,13 @@ RuntimeSession::RuntimeSession(Application& application,
             });
         step_hooks_[2] =
             app_.set_step_hook("restore_terminal", [this](Application&) {
+                // The guard releases the raw descriptors before the backend
+                // writes its own restoration sequences: unlike the Python
+                // realization (whose capture intercepts only the
+                // sys.stdout/sys.stderr objects), the native guard also
+                // intercepts the descriptor layer, so a release ordered
+                // after the shutdown would swallow the restoration bytes.
+                release_stdio_guard();
                 if (backend_touched_) {
                     backend_.shutdown();
                     backend_started_ = false;
@@ -86,6 +100,7 @@ RuntimeSession::RuntimeSession(Application& application,
 }
 
 RuntimeSession::~RuntimeSession() {
+    release_stdio_guard();
     if (writer_bound_ && app_.state() != AppState::TERMINATED) {
         fail_and_shutdown("runtime session destroyed");
     }
@@ -152,6 +167,7 @@ void RuntimeSession::resume_from_suspension() {
     backend_touched_ = true;
     capabilities_ = &backend_.initialize();
     backend_started_ = true;
+    install_stdio_guard();
     effective_input_modes_ = backend_.set_input_modes(config_.input_modes);
     terminal_released_for_suspension_ = false;
 
@@ -198,6 +214,11 @@ void RuntimeSession::suspend_for(
     try {
         prepare_suspend_frame();
         terminal_released_for_suspension_ = true;
+        // The backend's shutdown writes the leave-alternate-screen
+        // sequence through the raw descriptor; release the guard first
+        // (python parity: _start_managed_suspension releases in a
+        // finally around the shutdown).
+        release_stdio_guard();
         backend_.shutdown();
         backend_started_ = false;
         app_.transition(AppState::SUSPENDED, "managed suspension");
@@ -394,6 +415,7 @@ void RuntimeSession::fail_and_shutdown(const std::string& reason) noexcept {
     } catch (...) {
         // run_shutdown aggregates step errors; this final guard covers a
         // hostile lifecycle observer without compromising restoration.
+        release_stdio_guard();
         try {
             if (backend_touched_) {
                 backend_.shutdown();
@@ -409,6 +431,74 @@ void RuntimeSession::fail_and_shutdown(const std::string& reason) noexcept {
         } catch (...) {
             // transition updates state before notifying observers
         }
+    }
+}
+
+// Shared escalation state of the strict-stdio guard: the violation sink
+// (the guard's reader thread) retains the first violation and schedules
+// the lifecycle-lane raise; the posted closure swaps-and-clears it. The
+// shared state and the Application are the only captured handles — the
+// outliving Application receives the post, and the closure never touches
+// this session (python parity: _schedule_stdio_failure's weakref).
+struct RuntimeSession::StdioEscalation {
+    std::mutex mutex;
+    std::optional<avui::Error> pending;
+};
+
+bool RuntimeSession::stdio_capture_active() const {
+    return stdio_guard_ != nullptr && stdio_guard_->active();
+}
+
+void RuntimeSession::install_stdio_guard() {
+    if (!config_.strict_stdio) {
+        return;
+    }
+    const backend::CapabilityProfile* capabilities = capabilities_;
+    if (capabilities == nullptr ||
+        capabilities->backend.name == "headless") {
+        return;
+    }
+    if (!stdio_guard_) {
+        stdio_escalation_ = std::make_shared<StdioEscalation>();
+        runtime::TerminalStdioCapture::Options guard_options;
+        guard_options.strict = true;
+        const std::shared_ptr<StdioEscalation> escalation =
+            stdio_escalation_;
+        Application* application = &app_;
+        guard_options.violation_sink =
+            [escalation, application](const avui::Error& violation) {
+                {
+                    std::lock_guard<std::mutex> lock(escalation->mutex);
+                    if (!escalation->pending.has_value()) {
+                        escalation->pending = violation;
+                    }
+                }
+                Message message;
+                message.lane = Lane::Lifecycle;
+                message.coalesce_key = "runtime-strict-stdio";
+                message.emergency = true;
+                message.fn = [escalation]() {
+                    std::optional<avui::Error> failure;
+                    {
+                        std::lock_guard<std::mutex> lock(escalation->mutex);
+                        failure = escalation->pending;
+                        escalation->pending.reset();
+                    }
+                    if (failure.has_value()) {
+                        throw *failure;
+                    }
+                };
+                (void)application->queue().post(std::move(message));
+            };
+        stdio_guard_ = std::make_unique<runtime::TerminalStdioCapture>(
+            std::move(guard_options));
+    }
+    stdio_guard_->activate();
+}
+
+void RuntimeSession::release_stdio_guard() noexcept {
+    if (stdio_guard_ != nullptr) {
+        stdio_guard_->release();
     }
 }
 

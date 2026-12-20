@@ -23,7 +23,12 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
 #include <avui/backend/headless.hpp>
+#include <avui/config/repl_adapter_plugins.hpp>
 #include <avui/config/runtime_host.hpp>
 #include <avui/config/validation.hpp>
 #include <avui/data/command.hpp>
@@ -1023,6 +1028,330 @@ TEST(RecordingAdapterRunFlags, ClosedSetsStayClosedOnBothSpellings) {
               recording::kExitUsageFailure);
   });
   EXPECT_EQ(run_replay_state.err, "avui: unknown flag --state\n");
+}
+
+// ---------------------------------------------------------------------------
+// The run-flag parity extensions: --colors and --plugin-path apply natively
+// ---------------------------------------------------------------------------
+
+// --colors threads into the record invocation with run's closed
+// vocabulary: a valid level reaches the runner, --ascii keeps both flags
+// (the runner applies run's Colors8-first precedence), and an unknown
+// value faults with run's exact colors-invalid sentence before the runner
+// is reached.
+TEST(RecordingAdapterRunFlags, ColorsThreadIntoTheRecordInvocation) {
+  const Probe probe = make_probe();
+  std::vector<recording::RecordInvocation> seen;
+  const recording::RecordingRunner capture_runner =
+      [&](const recording::RecordInvocation &invocation) {
+        seen.push_back(invocation);
+        return test_runner(invocation);
+      };
+
+  const TempPath first{unique_temp("avui-recording-adapter", ".record.json")};
+  const CapturedOutput valid = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          first.value.string(), "--colors", "256"},
+                         &capture_runner),
+              recording::kExitSuccess);
+  });
+  EXPECT_EQ(valid.err, "");
+
+  const TempPath second{unique_temp("avui-recording-adapter", ".record.json")};
+  const CapturedOutput ascii = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          second.value.string(), "--ascii", "--colors",
+                          "256"},
+                         &capture_runner),
+              recording::kExitSuccess);
+  });
+  EXPECT_EQ(ascii.err, "");
+
+  ASSERT_EQ(seen.size(), 2u);
+  EXPECT_EQ(seen[0].colors,
+            std::optional<ColorLevel>(ColorLevel::Colors256));
+  EXPECT_FALSE(seen[0].ascii);
+  EXPECT_TRUE(seen[1].ascii);
+  EXPECT_EQ(seen[1].colors,
+            std::optional<ColorLevel>(ColorLevel::Colors256));
+
+  const TempPath third{unique_temp("avui-recording-adapter", ".record.json")};
+  const CapturedOutput invalid = capture([&] {
+    EXPECT_EQ(run_record({"record", probe.app.string(),
+                          third.value.string(), "--colors", "bogus"},
+                         &capture_runner),
+              recording::kExitUsageFailure);
+  });
+  EXPECT_EQ(invalid.err,
+            "avui: --colors must be auto, truecolor, 256, 16, 8, or mono\n");
+  EXPECT_EQ(seen.size(), 2u);
+  EXPECT_FALSE(std::filesystem::exists(third.value));
+}
+
+// The shipped headless runner applies --colors to the recorded capability
+// profile through the same discovery override `run`'s render-once path
+// owns (the explicit level wins over every discovered layer).
+TEST(RecordingAdapterRunFlags,
+     HeadlessRunnerAppliesColorsToTheRecordedCapabilities) {
+  const TempPath app{write_text(kMatrixDocument, ".yaml")};
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const recording::RecordingRunner headless =
+      &recording::headless_recording_runner;
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_record({"record", app.value.string(),
+                          target.value.string(), "--colors", "256",
+                          "--no-persist"},
+                         &headless),
+              recording::kExitSuccess);
+  });
+  EXPECT_TRUE(output.err.empty()) << output.err;
+  const persistence::LoadedRecording loaded =
+      persistence::load_recording(target.value);
+  ASSERT_FALSE(loaded.capabilities.empty());
+  EXPECT_EQ(loaded.capabilities.front().second.color.level,
+            ColorLevel::Colors256);
+}
+
+// The plugin-probe fixture: a secured package root carrying the real test
+// module and its manifest (the discovery unit tests' exact shape). The
+// document it builds declares the package from the trusted profile; the
+// declaration path spelling selects the discovery-root form (the package
+// directory) or the explicit-manifest form (the manifest file).
+class PluginProbeRoot {
+public:
+  PluginProbeRoot() {
+    static std::atomic<std::uint64_t> counter{0};
+    while (true) {
+      root_ = std::filesystem::temp_directory_path() /
+              ("avui-recording-plugins-" + std::to_string(++counter));
+      std::error_code error;
+      if (std::filesystem::create_directory(root_, error)) {
+        break;
+      }
+      if (error && error != std::make_error_code(std::errc::file_exists)) {
+        throw std::filesystem::filesystem_error(
+            "cannot create plugin probe directory", root_, error);
+      }
+    }
+#ifndef _WIN32
+    if (::chmod(root_.c_str(), 0700) != 0) {
+      throw std::runtime_error("cannot secure plugin probe directory");
+    }
+#endif
+    package_ = root_ / "com.example.repl";
+    std::filesystem::create_directories(package_);
+#ifndef _WIN32
+    if (::chmod(package_.c_str(), 0700) != 0) {
+      throw std::runtime_error("cannot secure plugin package directory");
+    }
+#endif
+    const std::filesystem::path source = AVUI_REPL_ADAPTER_TEST_PLUGIN;
+    manifest_ = package_ / "com.example.repl.avui-repl-plugin.json";
+    const nlohmann::json manifest = {
+        {"schema", config::kReplAdapterPluginSchema},
+        {"name", "com.example.repl"},
+        {"version", "1.2.3"},
+        {"publisher", "com.example"},
+        {"framework", ">=0.0.0 <1.0.0"},
+        {"module", source.filename().string()},
+        {"capabilities", nlohmann::json::array()},
+        {"adapters",
+         nlohmann::json::array(
+             {{{"name", "example.line"},
+               {"kind", "line-editing"},
+               {"schema", {{"type", "object"}, {"additionalProperties", false}}}},
+              {{"name", "example.complete"},
+               {"kind", "completion"},
+               {"schema", {{"type", "object"}, {"additionalProperties", false}}}},
+              {{"name", "example.history"},
+               {"kind", "history-import"},
+               {"schema",
+                {{"type", "object"},
+                 {"properties", {{"entry", {{"type", "string"}}}}},
+                 {"additionalProperties", false}}}},
+              {{"name", "example.events"},
+               {"kind", "event-stream"},
+               {"schema", {{"type", "object"}, {"additionalProperties", false}}}}})},
+    };
+    {
+      std::ofstream stream(manifest_, std::ios::binary | std::ios::trunc);
+      stream << manifest.dump();
+    }
+#ifndef _WIN32
+    if (::chmod(manifest_.c_str(), 0600) != 0) {
+      throw std::runtime_error("cannot secure plugin manifest");
+    }
+#endif
+    const std::filesystem::path module = package_ / source.filename();
+    std::error_code copy_error;
+    if (!std::filesystem::copy_file(
+            source, module, std::filesystem::copy_options::overwrite_existing,
+            copy_error)) {
+      throw std::runtime_error("cannot copy adapter module: " +
+                              copy_error.message());
+    }
+#ifndef _WIN32
+    if (::chmod(module.c_str(), 0500) != 0) {
+      throw std::runtime_error("cannot secure adapter module");
+    }
+#endif
+  }
+
+  ~PluginProbeRoot() {
+    std::error_code error;
+    std::filesystem::remove_all(root_, error);
+  }
+
+  PluginProbeRoot(const PluginProbeRoot &) = delete;
+  PluginProbeRoot &operator=(const PluginProbeRoot &) = delete;
+
+  const std::filesystem::path &root() const { return root_; }
+
+  std::string document(bool manifest_declaration) const {
+    const std::string declared =
+        (manifest_declaration ? manifest_ : package_).string();
+    return "schema: avui.app/v1\n"
+           "application: {name: Plugin Probe, id: com.example.plugin-probe, "
+           "profile: trusted}\n"
+           "plugins:\n"
+           "  - name: com.example.repl\n"
+           "    version: \"1.2.3\"\n"
+           "    path: \"" + declared + "\"\n"
+           "views:\n"
+           "  main:\n"
+           "    children:\n"
+           "      - type: stack\n"
+           "        id: root\n"
+           "        children:\n"
+           "          - {type: label, id: status, text: Idle}\n";
+  }
+
+private:
+  std::filesystem::path root_;
+  std::filesystem::path package_;
+  std::filesystem::path manifest_;
+};
+
+// A trusted document's plugins declaration loads through the same loader
+// `run` uses: --plugin-path roots plus the declaration path discover
+// the manifest, the native module loads, and the record completes with no
+// adapter diagnostics on stderr.
+TEST(RecordingAdapterRunFlags, TrustedDocumentLoadsDeclaredPluginsLikeRun) {
+  PluginProbeRoot fixture;
+  const TempPath app{write_text(fixture.document(false), ".yaml")};
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const recording::RecordingRunner headless =
+      &recording::headless_recording_runner;
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_record({"record", app.value.string(),
+                          target.value.string(), "--trust", "trusted",
+                          "--plugin-path", fixture.root().string(),
+                          "--no-persist"},
+                         &headless),
+              recording::kExitSuccess);
+  });
+  EXPECT_TRUE(output.err.empty()) << output.err;
+  EXPECT_TRUE(std::filesystem::exists(target.value));
+}
+
+// --hardened-plugins keeps run's posture exactly: only the explicit
+// manifest declaration loads cleanly, and the discovery-root declaration
+// loads nothing and says so with the loader's exact not-loaded
+// sentence (a diagnostic, never a fault).
+TEST(RecordingAdapterRunFlags, HardenedPluginsLoadOnlyTheExplicitManifest) {
+  PluginProbeRoot fixture;
+  const recording::RecordingRunner headless =
+      &recording::headless_recording_runner;
+
+  const TempPath explicit_app{write_text(fixture.document(true), ".yaml")};
+  const TempPath explicit_target{
+      unique_temp("avui-recording-adapter", ".record.json")};
+  const CapturedOutput loaded = capture([&] {
+    EXPECT_EQ(run_record({"record", explicit_app.value.string(),
+                          explicit_target.value.string(), "--trust",
+                          "trusted", "--hardened-plugins", "--no-persist"},
+                         &headless),
+              recording::kExitSuccess);
+  });
+  EXPECT_TRUE(loaded.err.empty()) << loaded.err;
+  EXPECT_TRUE(std::filesystem::exists(explicit_target.value));
+
+  const TempPath root_app{write_text(fixture.document(false), ".yaml")};
+  const TempPath root_target{unique_temp("avui-recording-adapter", ".record.json")};
+  const CapturedOutput disabled = capture([&] {
+    EXPECT_EQ(run_record({"record", root_app.value.string(),
+                          root_target.value.string(), "--trust", "trusted",
+                          "--hardened-plugins", "--no-persist"},
+                         &headless),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(disabled.err.find(
+                "avui: optional adapter disabled: selected package "
+                "'com.example.repl' did not load\n"),
+            std::string::npos);
+}
+
+// An unavailable --plugin-path root is a loader diagnostic like `run`'s:
+// the bad root is reported with the adapter_disabled sentence and the
+// declared package with the not-loaded sentence; the record itself
+// still completes.
+TEST(RecordingAdapterRunFlags, UnavailablePluginRootReportsLikeRun) {
+  const std::string document =
+      "schema: avui.app/v1\n"
+      "application: {name: Plugin Probe, id: com.example.plugin-probe, "
+      "profile: trusted}\n"
+      "plugins:\n"
+      "  - name: com.example.repl\n"
+      "    version: \"1.2.3\"\n"
+      "views:\n"
+      "  main:\n"
+      "    children:\n"
+      "      - type: stack\n"
+      "        id: root\n"
+      "        children:\n"
+      "          - {type: label, id: status, text: Idle}\n";
+  const TempPath app{write_text(document, ".yaml")};
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const std::filesystem::path absent =
+      unique_temp("avui-recording-adapter", ".absent-plugins");
+  const recording::RecordingRunner headless =
+      &recording::headless_recording_runner;
+  const CapturedOutput output = capture([&] {
+    EXPECT_EQ(run_record({"record", app.value.string(),
+                          target.value.string(), "--trust", "trusted",
+                          "--plugin-path", absent.string(), "--no-persist"},
+                         &headless),
+              recording::kExitSuccess);
+  });
+  EXPECT_NE(output.err.find(
+               "avui: optional adapter disabled: configured plugin root is "
+               "unavailable"),
+           std::string::npos);
+  EXPECT_NE(output.err.find(
+               "avui: optional adapter disabled: selected package "
+               "'com.example.repl' did not load\n"),
+           std::string::npos);
+}
+
+// A plugins declaration without an explicit --trust grant never elevates:
+// the effective profile falls back to restricted and the load is the
+// same content failure `run` reports for the same document.
+TEST(RecordingAdapterRunFlags, PluginDeclarationWithoutTrustIsAContentFault) {
+  PluginProbeRoot fixture;
+  const TempPath app{write_text(fixture.document(false), ".yaml")};
+  const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
+  const recording::RecordingRunner headless =
+      &recording::headless_recording_runner;
+  const CapturedOutput refused = capture([&] {
+    EXPECT_EQ(run_record({"record", app.value.string(),
+                          target.value.string(), "--no-persist"},
+                         &headless),
+              recording::kExitContentFailure);
+  });
+  EXPECT_NE(refused.err.find("avui: cannot finalize recording: cannot load"),
+            std::string::npos);
+  EXPECT_NE(refused.err.find("plugins.load"), std::string::npos);
+  EXPECT_FALSE(std::filesystem::exists(target.value));
 }
 
 // ---------------------------------------------------------------------------

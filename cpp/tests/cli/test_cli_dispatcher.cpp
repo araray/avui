@@ -547,6 +547,38 @@ TEST_F(CliDispatcherTest, UsageListsTheRecordRunFlagSurface) {
   EXPECT_NE(std::string::npos, out.find("--render-once and --safe-mode"));
 }
 
+// The expanded flag surface stays consistent end-to-end through the real
+// dispatcher: run's usage names the --strict-stdio switch, and the
+// tooling-mode guard lists reject it with their exact sentences (the
+// doctor/reset modes refuse a CONFIG before their guards, so those probes
+// ride the run spelling without one).
+TEST_F(CliDispatcherTest, RunUsageAndGuardsCarryStrictStdio) {
+  Capture help;
+  EXPECT_EQ(avui::cli::kExitSuccess, dispatch_string("run --help"));
+  EXPECT_NE(std::string::npos, help.out().find("[--strict-stdio]"));
+
+  Capture explain;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("run " + config.string() +
+                            " --explain-layout --strict-stdio"));
+  EXPECT_NE(std::string::npos,
+            explain.err().find(
+                "--explain-layout accepts only --widget and --format"));
+
+  Capture doctor;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("run --doctor --strict-stdio"));
+  EXPECT_NE(std::string::npos,
+            doctor.err().find("--doctor accepts only --plugin-path and "
+                              "--format"));
+
+  Capture reset;
+  EXPECT_EQ(avui::cli::kExitUsageFailure,
+            dispatch_string("run --reset-terminal --strict-stdio"));
+  EXPECT_NE(std::string::npos,
+            reset.err().find("--reset-terminal takes no other options"));
+}
+
 TEST_F(CliDispatcherTest, UnknownCommandIsUsageError) {
   Capture capture;
   EXPECT_EQ(avui::cli::kExitUsageFailure, dispatch_string("teleport"));
