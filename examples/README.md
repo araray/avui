@@ -1,50 +1,42 @@
-# Examples
+# AVUI example catalog
 
-The gallery has three parts:
+[![A smiling record and an animated playlist](../docs/assets/animation/baile.gif)](sul/README.md)
 
-- declarative applications, which exercise the standalone runner and execute
-  real commands;
-- small C++ and Python programs, which consume AVUI as an embedded library;
-- the same five C-ABI embedding examples in six languages (C, Rust, Go, Java,
-  Node/TypeScript, Free Pascal), byte-verified against frozen fixtures.
+Start with [Sul](sul/README.md) for interactive pixel art or the
+[component manual](../docs/reference/components.md) for a single built-in
+control. The manual shows the source beside each rendered specimen. All
+commands below use the repository root. For the native consumers, install
+a local CMake prefix using [the embedding guide](../docs/guides/embedding-cpp.md).
 
-All commands below are run from the repository root.
+| Example | Python | C++ after building the consumer |
+|---|---|---|
+| Meadow and capivara | `python examples/sul/sul.py pampa --live` | `build/sul/sul pampa --live` |
+| Record player | `python examples/sul/sul.py baile --live` | `build/sul/sul baile --live` |
+| Space station | `python examples/sul/sul.py cosmos --live` | `build/sul/sul cosmos --live` |
+| A single built-in control | `python examples/components/gallery.py checkbox` | `build/components/gallery checkbox` |
+| All 35 registered widgets | `python examples/components/gallery.py all` | `build/components/gallery all` |
+
+The first three commands use a 108 × 36 truecolor terminal. For a portable
+content comparison, omit `--live` and set `--tick` and `--choice`. The
+last two commands are headless. The [offline manual](../docs/reference/components.html)
+has the corresponding color screenshots and a language switch.
 
 ## Showcase frame
 
-The deterministic tour of the catalog —
-[`python/showcase.py`](python/showcase.py) renders this byte-identically
-on every host and runtime (synthetic data, no live providers):
+![The built-in widgets assembled into a fleet view](../docs/assets/screens/showcase.png)
 
-```
-                               AVUI showcase — one document model, every surface composed
-+ Fleet — keyed table model ------------------------------------------+|+ Rollout — dependency-ordered task graph -----+
-|                                                                     |||                                              |
-| shard   cpu    resident   state                                     |||   [+] succeeded · probe fleet health         |
-| shard-1 34.2   12582912   ready                                     |||   [+] succeeded · draft rollout plan  ← pro… |
-| shard-2 81.7   40263193   ready                                     |||   [?] waiting-approval · plan review  ← plan |
-| shard-3 12.1   9327104    ready                                     |||   [>] running · migrate shard 7  ← review    |
-| shard-4 0.4    7340032    draining                                  |||   [ ] pending · verify dashboards  ← migrate |
-| shard-5 55.5   21233664   ready                                     |||   [ ] pending · rollback window  ← migrate   |
-| shard-6 97.9   44040192   degraded                                  |||                                              |
-| shard-7 62.3   28311552   migrating                                 ||| probe fleet health                           |
-|                                                                     ||| State: [+] succeeded                         |
-|                                                                     ||| Kind: task                                   |
-|                                                                     |||                                              |
-|                                                                     ||+ waiting-approval highlighted · Ctrl-N next … +
-|                                                                     ||------------------------------------------------
-+ 7 shards · identity stable across appends --------------------------+|+ Plan change — unified diff review -----------+
------------------------------------------------------------------------||                                              |
-```
-
-(The full frame adds the plan-diff review panel below the task graph; run
-it to see all four surfaces.)
+Follow [showcase.py](python/showcase.py) from the keyed table through
+split panes, gauges, task dependencies and a patch review. Its data is
+synthetic. Replacing the table's records is a smaller first edit than
+changing the layout. For a single component, compare
+[the table](../docs/reference/components.md#table) with
+[the split pane](../docs/reference/components.md#split).
 
 ## Declarative gallery
 
 | File | Live command sources | Composition demonstrated |
 |---|---|---|
-| [`hello.yaml`](hello.yaml) | static provider | Frame + Label + Button |
+| [`hello.yaml`](hello.yaml) | static provider | Stack + two labels + Button |
 | [`declarative/process_monitor.yaml`](declarative/process_monitor.yaml) | `ps`, `/proc/meminfo` reader, `who` | Dock + Split + Stack; process Table, memory ProgressBar, session ListView |
 | [`declarative/disk_usage.yaml`](declarative/disk_usage.yaml) | `df`, `du`, `findmnt`, `statvfs` reader | Nested splits; two Tables, mount ListView, filesystem ProgressBar |
 | [`declarative/git_activity.yaml`](declarative/git_activity.yaml) | `git log`, `git status`, `git branch` | Dock + Grid + Stack; two Tables, branch ListView, repository TreeView |
@@ -106,6 +98,8 @@ environment and assume their named commands are installed (`ps`, `df`, `du`,
 Press `Ctrl-X` to quit any interactive example.
 
 ## Python library examples
+
+![The Kanban deck moves between example states](../docs/assets/animation/kanban_deck.gif)
 
 | File | Public API demonstrated |
 |---|---|
@@ -172,6 +166,8 @@ PYTHONPATH=python python examples/python/i18n_hello.py
 ```
 
 ## C++ library examples
+
+[![Embedding a native host](../docs/assets/diagrams/cpp.svg)](../docs/assets/diagrams/cpp.png)
 
 | File | Public API demonstrated |
 |---|---|
@@ -266,3 +262,19 @@ Run the whole cross-language parity battery:
 ```sh
 cd python && .venv/bin/python -m pytest tests/test_polyglot_examples.py -q
 ```
+
+
+## Reference applications
+
+Each directory has its own scenario and entry points. Study the smallest
+application that crosses the boundary you need. These larger consumers use
+the same runtime as the isolated controls above.
+
+| Start with | Then compare |
+|---|---|
+| [Declarative dashboard](reference/declarative_dashboard/) | [Hybrid application](reference/hybrid_application/) for host-provided behavior |
+| [System dashboard](reference/system_dashboard/) | [Process viewer](reference/process_viewer/) for keyed rows, [log viewer](reference/log_viewer/) for streams |
+| [Admin console](reference/admin_console/) | [Approval flow](reference/approval_flow/) for decisions and expiry |
+| [Agent chat](reference/agent_chat_harness/) | [Interactive REPL](reference/interactive_repl/) for command discovery |
+| [Tool inspector](reference/tool_inspector/) | [Diff review](reference/diff_review/) for proposed changes |
+| [Custom widget plugin](reference/custom_widget_plugin/) | [Headless test suite](reference/headless_test_suite/) for repeatable assertions |

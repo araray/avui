@@ -1,5 +1,7 @@
 # Portability and degraded environments (user guide)
 
+[![Select the least demanding output](assets/diagrams/backend.svg)](assets/diagrams/backend.png)
+
 This document describes how AVUI behaves in degraded, constrained, or
 minimal environments, what you will see when a capability is missing, and
 which platform combinations are verified locally versus deferred to hosted

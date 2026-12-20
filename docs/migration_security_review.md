@@ -1,5 +1,7 @@
 # AVUI2 migration capability review
 
+[![Consent belongs to a specific action](assets/diagrams/control.svg)](assets/diagrams/control.png)
+
 **Reviewed:** 2026-09-02
 **Scope:** checked-in AC-21 AVUI2 fixtures and the archived AVUI2 component/data-source behavior used to qualify AVUI/Python migration.
 

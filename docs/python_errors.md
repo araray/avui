@@ -1,5 +1,7 @@
 # Structured Python errors
 
+[![Closing a session safely](assets/diagrams/session.svg)](assets/diagrams/session.png)
+
 AVUI/Python exposes one structured exception root:
 
 ```python

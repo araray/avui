@@ -1,5 +1,7 @@
 # AVUI implementation progress matrix
 
+[![A deterministic test turn](assets/diagrams/testing.svg)](assets/diagrams/testing.png)
+
 **Status date:** 2026-12-18 (DESIGN R0 governance + R1 complete, R2-a, R2-b, R3, R4 and R5, R6, and R7 ratified)
 **Scope:** the complete normative set in `docs/specs/00-governance.md` through
 `docs/specs/16-appendices.md`.
@@ -23,13 +25,18 @@ specification has completed its review process. “Done” means implemented and
 covered by the current automated suite in both realizations when the
 requirement applies to both.
 
-Current aggregate (post-ADR-0012 recount, N/A-aware combination):
-**608 Done**, **167 Partial**, **4 Not started**, **5 Deferred /
-optional**, and **12 not applicable**. That is 76.2% strictly closed;
-weighted practical completion ≈ 89%. All owner decisions are executed
-(perf ceilings recalibrated per ADR-0010; input-lane p95 ceiling revised
-per ADR-0011; Swift verified; Tab traversal and relocation-order
-semantics implemented in both runtimes; ADR-0002…0012 owner-ratified).
+### Aggregate checked on 19 December 2026
+
+Counting each canonical ID once gives **617 Done**, **155 Partial**,
+**4 Not started**, **5 Deferred / optional** and **17 N/A**.
+That is 77.3% of 798 IDs or 79.0% of the 781 applicable IDs. Closure
+requires Done for every applicable runtime. The count includes 590 pairs
+of Done statuses and 27 single-runtime completions. AVUI-PLG-025 stays
+Partial because only Python is marked Done. Seventeen IDs appear in
+overlapping rows with matching statuses. See the separate planning
+repository's `avui/IMPLEMENTATION-AUDIT.md` for the dated, per-ID analysis,
+the evidence limitations and the executable probes.
+
 V1 gating excludes CI entirely and macOS is out of V1 scope (ADR-0012):
 no row remains Partial on CI execution, and the platform tail reduces to
 Windows execution-evidence custody — hosted-host proof is accepted per
@@ -460,12 +467,19 @@ is being folded into the main subject tables.
 
 ## Current implementation queue
 
-1. Complete Python public package topology; finish native package metadata/visibility; then add the stable C ABI and language bindings.
-2. Continue record/replay, plugin discovery/isolation, observability/export, security, accessibility conformance, migration, and acceptance fixtures.
-3. Reconcile the next recovered requirement cluster against actual implementation evidence before changing its status. Do not work on CI for now.
+The Python package, [native embedding surface](guides/embedding-cpp.md)
+and [C facade and binding examples](guides/abi-bindings.md) have working
+consumers. Separate the remaining packaging and conformance obligations
+from those delivered surfaces when reviewing the grouped rows.
 
-Native-platform CI proof remains a known AVUI-PORT-001 gap but is explicitly
-outside the current work queue at the owner's request.
+1. Resolve package imports and lockfile behavior under AVUI-CFG-021.
+2. Reconcile host-mode and per-agent protocol evidence with the owners of
+   RUN-024 and SER-025/026. The helper child and control recorder are
+   narrower than the full obligations.
+3. Review the remaining grouped Partial evidence, including platform
+   records, failure handling, observability and C++ retry safety.
+   [ADR-0012](decisions/ADR-0012-v1-ci-and-platform-scope.md) records
+   the v1 CI and platform scope.
 
 The detailed milestone-by-milestone handoff and exact recent test evidence live
 in [`AGENTS_CONTEXT.md`](../AGENTS_CONTEXT.md).

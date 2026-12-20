@@ -1,5 +1,7 @@
 # Python API surface compatibility
 
+[![Python application ownership](assets/diagrams/python.svg)](assets/diagrams/python.png)
+
 AVUI publishes its generated Python API manifest inside the wheel as
 `avui/api_surface.json`. It expands the six curated facades named by
 AVUI-PY-003 into one sorted record per exported spelling, including its

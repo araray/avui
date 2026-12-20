@@ -1,5 +1,7 @@
 # Optional REPL adapter plugins
 
+[![Loading trusted extensions](assets/diagrams/plugin.svg)](assets/diagrams/plugin.png)
+
 AVUI can add line-editing bridges, completion sources, one-way shell-history
 imports, and agent event streams without making any external adapter a core
 dependency. A failed adapter is disabled with a diagnostic; the composer

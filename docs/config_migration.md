@@ -1,5 +1,7 @@
 # Migrating AVUI2 configuration
 
+[![A reversible migration](assets/diagrams/migrate.svg)](assets/diagrams/migrate.png)
+
 AVUI/Python can migrate the two legacy AVUI2 YAML forms documented by the
 restored specification:
 

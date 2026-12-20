@@ -1,5 +1,9 @@
 # Example coverage inventory
 
+[![A widget receives its rectangle](assets/diagrams/widget.svg)](assets/diagrams/widget.png)
+
+> This is a dated engineering inventory. For current examples see the [live catalog](../examples/README.md), [35-widget manual](reference/components.md) and [Sul](../examples/sul/README.md).
+
 **Task:** B07-R0 (audit and map the existing example gallery)
 **Base commit:** `9a8b730874cfe268bb23139b400c73c03981ac46`
 **Audit date:** 2026-09-27

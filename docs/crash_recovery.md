@@ -1,5 +1,7 @@
 # Crash recovery and safe mode
 
+[![Reduce a failure to one boundary](assets/diagrams/trouble.svg)](assets/diagrams/trouble.png)
+
 AVUI's standalone runners restore and finish runtime cleanup before reporting
 an unexpected interactive failure. A successful fatal report ends with one
 line on stderr:

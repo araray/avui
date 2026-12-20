@@ -1,5 +1,7 @@
 # Python scoped workers
 
+[![Returning from a worker](assets/diagrams/worker.svg)](assets/diagrams/worker.png)
+
 ## Blocking calls
 
 Use `Application.workers.run_blocking()` for synchronous work that would stall

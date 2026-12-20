@@ -52,6 +52,5 @@ Companion documents outside this directory:
 - [`docs/repl_adapter_plugins.md`](../repl_adapter_plugins.md) — optional
   REPL adapter plugins.
 
-The reference-application set specified in `docs/specs/
-15-acceptance-roadmap-migration.md` (Table 16.14) is being added under
-`examples/`; the gallery index above lists everything available today.
+Explore the [thirteen reference applications](../../examples/README.md#reference-applications)
+for larger examples of these contracts working together.
