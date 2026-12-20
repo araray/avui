@@ -583,7 +583,7 @@ def build_config_reference(app: Json, profiles: Json, lints: Json) -> str:
     for section in meta.SECTION_ORDER:
         rule = app["properties"][section]
         info = meta.SECTION_INFO[section]
-        anchor = SECTION_TITLES[section].lower().replace(" ", "-").replace("/", "").replace(",", "")
+        anchor = SECTION_TITLES[section].lower().replace(" ", "-").replace("/", "").replace(",", "") + "-" + section
         lines.append(
             f"| [`{section}`](#{anchor})"
             f" | {render_type(rule)} | {'yes' if section in required_top else 'no'} |"
@@ -598,8 +598,6 @@ def build_config_reference(app: Json, profiles: Json, lints: Json) -> str:
     lines.append("")
 
     for section in meta.SECTION_ORDER:
-        if section == "schema":
-            continue
         rule = app["properties"][section]
         info = meta.SECTION_INFO[section]
         lines.append(f"## {SECTION_TITLES[section]} (`{section}`)")
@@ -1405,7 +1403,7 @@ def build_command_reference(operations: Json) -> str:
         f"{len(meta.COMMAND_INFO)} registered commands, grouped by namespace.\n"
         "Default bindings are the framework layer of [file 16, Table 17.15];\n"
         "`keymaps:` layers shadow them per scope. Reserved emergency chords\n"
-        "(`Ctrl-Q`/`F10` → `app.quit`, `Ctrl-\\` → `app.diagnostics_dump`)\n"
+        "(`F10` → `app.quit` and `F12` → `app.diagnostics_dump`)\n"
         "are never shadowed (AVUI-EVT-009)."
     )
     lines.append("")

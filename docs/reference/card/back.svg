@@ -56,7 +56,7 @@
 <text x="767" y="862" font-family="JetBrains Mono" font-size="21" font-weight="800" fill="#101529" text-anchor="start" >avui-test-golden check</text>
 <text x="767" y="895" font-family="Lato" font-size="21" font-weight="400" fill="#183869" text-anchor="start" >Review a changed frame before updating its digest.</text>
 <rect x="0" y="951" width="1500" height="109" fill="#101529"/><rect x="54" y="997" width="13" height="13" fill="#FFAF27"/><text x="84" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >TAB   FOCUS</text>
-<rect x="527" y="997" width="13" height="13" fill="#F57218"/><text x="557" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >F10   DIAGNOSTICS</text>
-<rect x="1000" y="997" width="13" height="13" fill="#D7371D"/><text x="1030" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >F12   INTERRUPT</text>
+<rect x="527" y="997" width="13" height="13" fill="#F57218"/><text x="557" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >F10   QUIT</text>
+<rect x="1000" y="997" width="13" height="13" fill="#D7371D"/><text x="1030" y="1012" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFE4B3" text-anchor="start" >F12   DIAGNOSTICS</text>
 
 </svg>

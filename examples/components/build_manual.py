@@ -58,7 +58,7 @@ def pages():
 
 def build(check):
     entries = list(pages())
-    home = (HERE / "introduction.md").read_text(encoding="utf8").strip()
+    home = (HERE / "introduction.md.in").read_text(encoding="utf8").strip()
     md = [home]
     for heading in CHAPTERS.values():
         selected = [e for e in entries if e["chapter"] == heading]

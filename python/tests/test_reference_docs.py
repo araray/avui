@@ -97,6 +97,32 @@ def test_reference_directory_carries_the_full_generated_set() -> None:
         assert not text.endswith("\n\n")
 
 
+def test_config_index_links_to_generated_headings() -> None:
+    document = (REFERENCE / "config-reference.md").read_text(encoding="utf-8")
+    targets = re.findall(r"\[`[^`]+`\]\(#([^)]+)\)", document.split("Unknown top-level")[0])
+    assert targets
+    headings = {
+        re.sub(r"[^a-z0-9 -]", "", title.lower()).replace(" ", "-")
+        for title in re.findall(r"^## (.+)$", document, re.MULTILINE)
+    }
+    assert set(targets) <= headings
+
+
+def test_reference_cards_match_the_reserved_keymap() -> None:
+    from avui.commands.keymap import Keymap
+
+    for key in Keymap.emergency_bindings():
+        chord = key.chord.canonical
+        for filename in ("command-reference.md", "quick-reference.md"):
+            page = (REFERENCE / filename).read_text(encoding="utf-8")
+            assert any(
+                f"`{chord}`" in row and key.command in row and "reserved" in row
+                for row in page.splitlines() if row.startswith("|")
+            ), (filename, chord, key.command)
+        text = (REFERENCE / "card" / "back.svg").read_text(encoding="utf-8")
+        assert f"{chord}   {key.command.split('.')[-1].split('_')[0].upper()}" in text
+
+
 def test_generated_tables_are_well_formed() -> None:
     """Every markdown table row must have the header's cell count.
 

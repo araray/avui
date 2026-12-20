@@ -53,9 +53,10 @@ Loading flags on validate/run include `--set KEY=VALUE` · `--no-shell` · `--pr
 | Key | Action |
 |---|---|
 | `Tab` / `Shift+Tab` | focus traversal (relocation order per ADR-0009) |
-| `F10` | diagnostics overlay |
-| `F12` once | cancel foreground scope |
-| `F12` twice (< 1 s) | force-quit confirmation |
+| `F10` | quit (`app.quit`, reserved) |
+| `F12` | diagnostics (`app.diagnostics_dump`, reserved) |
+| `Ctrl+C` once | interrupt the foreground scope with the default interrupt binding |
+| `Ctrl+C` twice | request force-quit confirmation within the configured window (default 1 s) |
 | `Ctrl+X` | quit in hello.yaml and examples that bind it |
 | `Ctrl+N` / `Ctrl+P` | next / previous task (agent graph) |
 

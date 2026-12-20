@@ -1086,11 +1086,11 @@ TRANSFORM_INFO: dict[str, dict[str, str]] = {
 }
 
 COMMAND_INFO: dict[str, dict[str, str]] = {
-    "app.diagnostics_dump": {"args": "`{ sink? }`", "enable": "always enabled; reserved emergency path", "binding": "`Ctrl-\\` (reserved)"},
-    "app.force_quit_confirmation": {"args": "none", "enable": "second interrupt press inside the double-press window", "binding": "second `Ctrl+C` / `Ctrl+\\` chord"},
+    "app.diagnostics_dump": {"args": "`{ sink? }`", "enable": "always enabled; reserved emergency path", "binding": "`F12` (reserved), `Ctrl+\\` (rebindable)"},
+    "app.force_quit_confirmation": {"args": "none", "enable": "second interrupt press inside the double-press window", "binding": "second interrupt press or `Ctrl+\\` in agent-repl"},
     "app.interrupt": {"args": "none", "enable": "turn or foreground command running", "binding": "`Ctrl+C` (agent profiles)"},
     "app.print_above": {"args": "`{ text }` (one line, ≤ 64 KiB)", "enable": "inside a managed `suspend_for`/`suspend_for_async` suspension only; elsewhere a structured `runtime.print_above.wrong_context` no-op with zero terminal writes", "binding": "none by default"},
-    "app.quit": {"args": "none", "enable": "always enabled; reserved emergency path", "binding": "`Ctrl-Q` / `F10` (reserved)"},
+    "app.quit": {"args": "none", "enable": "always enabled; reserved emergency path", "binding": "`F10` (reserved), `Ctrl+Q` (rebindable)"},
     "app.suspend": {"args": "none", "enable": "backend supports managed suspension", "binding": "none by default"},
     "approval.allow": {"args": "`{ scope?: once, session, scoped, or remembered }`", "enable": "approval overlay `PRESENTED`; `remembered` only where the stance permits", "binding": "overlay chords"},
     "approval.cycle_scope": {"args": "none", "enable": "overlay `PRESENTED`", "binding": "overlay chords"},

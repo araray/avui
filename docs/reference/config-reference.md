@@ -22,25 +22,33 @@ reduces both to the same canonical form.
 
 | Section | Type | Required | Summary |
 |---|---|---|---|
-| [`schema`](#document-discriminator) | `avui.app/v1` (const) | yes | Document discriminator; always the literal `avui.app/v1`. |
-| [`application`](#application-identity) | see `application` | yes | Application identity and the declared capability profile. |
-| [`imports`](#imports) | array | no | Composition units merged before validation. |
-| [`settings`](#settings) | see `settings` | no | Runtime settings: frame budget, interrupt chord, approvals, colors, lint. |
-| [`providers`](#provider-declarations) | object | no | Data source declarations keyed by instance name. Declaring a command/command-stream provider makes the document an executable artifact regardless of trust profile. |
-| [`models`](#model-declarations) | object | no | Typed application-side state: scalar, object, keyed-list, selection, tree, table, validation, stream. |
-| [`transforms`](#named-transforms) | object | no | Named value-transform expressions in the restricted grammar (no eval). |
-| [`bindings`](#binding-declarations) | array | no | Typed edges delivering provider/model values into models and widget properties. |
-| [`commands`](#command-declarations) | object | no | Declarative command declarations referencing registered semantic commands. |
-| [`keymaps`](#key-bindings) | array | no | Chord → command bindings resolved through the layered keymap precedence. |
-| [`themes`](#themes) | array | no | Theme selection: named registered theme, path, inline styles/tokens, version. |
-| [`views`](#views-and-the-widget-tree) | object | no | Presentation trees of widget nodes with per-view focus targets. |
-| [`persistence`](#persistence) | see `persistence` | no | Opt-in persisted fields with sensitivity classification, snapshot path, bounds. |
-| [`plugins`](#plugins) | array | no | Plugin discovery entries: name, version, path, capabilities. |
-| [`control`](#control-plane-enablement) | see `control` | no | MCP/AHP control-plane enablement (disabled by default). |
+| [`schema`](#document-discriminator-schema) | `avui.app/v1` (const) | yes | Document discriminator; always the literal `avui.app/v1`. |
+| [`application`](#application-identity-application) | see `application` | yes | Application identity and the declared capability profile. |
+| [`imports`](#imports-imports) | array | no | Composition units merged before validation. |
+| [`settings`](#settings-settings) | see `settings` | no | Runtime settings: frame budget, interrupt chord, approvals, colors, lint. |
+| [`providers`](#provider-declarations-providers) | object | no | Data source declarations keyed by instance name. Declaring a command/command-stream provider makes the document an executable artifact regardless of trust profile. |
+| [`models`](#model-declarations-models) | object | no | Typed application-side state: scalar, object, keyed-list, selection, tree, table, validation, stream. |
+| [`transforms`](#named-transforms-transforms) | object | no | Named value-transform expressions in the restricted grammar (no eval). |
+| [`bindings`](#binding-declarations-bindings) | array | no | Typed edges delivering provider/model values into models and widget properties. |
+| [`commands`](#command-declarations-commands) | object | no | Declarative command declarations referencing registered semantic commands. |
+| [`keymaps`](#key-bindings-keymaps) | array | no | Chord → command bindings resolved through the layered keymap precedence. |
+| [`themes`](#themes-themes) | array | no | Theme selection: named registered theme, path, inline styles/tokens, version. |
+| [`views`](#views-and-the-widget-tree-views) | object | no | Presentation trees of widget nodes with per-view focus targets. |
+| [`persistence`](#persistence-persistence) | see `persistence` | no | Opt-in persisted fields with sensitivity classification, snapshot path, bounds. |
+| [`plugins`](#plugins-plugins) | array | no | Plugin discovery entries: name, version, path, capabilities. |
+| [`control`](#control-plane-enablement-control) | see `control` | no | MCP/AHP control-plane enablement (disabled by default). |
 
 Unknown top-level sections are rejected (`settings.unknown_keys`
 governs unknown keys inside `settings`); `x-` extension keys are
 preserved at every object level.
+
+## Document discriminator (`schema`)
+
+Document discriminator; always the literal `avui.app/v1`.
+
+Provenance: AVUI-CFG-003; [file 07, §8.1].
+
+Type: `avui.app/v1` (const); limits: —
 
 ## Application identity (`application`)
 
