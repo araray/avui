@@ -312,13 +312,26 @@ views:
 
 ### Make a reading change color
 
-[![Pulso showing seven turquoise nominal samples followed by coral alerts at the 80 percent boundary](../assets/screens/pulso.png)](../../examples/declarative/live_stream.yaml)
+[![Pulso showing turquoise nominal samples followed by coral alerts at the 80 percent boundary](../assets/screens/pulso.png)](../../examples/declarative/live_stream.yaml)
 
 Read the left column from the top down. Tick 7 is still nominal at 79.5.
 Tick 8 is hot at 82.6. Both states remain visible because the viewer
 retains earlier samples. The frame was captured in the Python runner at
 126 × 30. The event table at right records a fictional radio broadcast,
 and the lower table updates the same four stations in place.
+
+<details>
+<summary>Watch Pulso cross 80% in both directions (10 seconds)</summary>
+
+![The Pulso gauge rises, coral hot labels enter the log, and turquoise nominal labels return as the gauge falls](../assets/animation/pulso.gif)
+
+The native runner supplied all 25 frames. Watch the last few rows of
+the metric stream. Tick 21 is still hot at 80.4. Tick 22 reads 77.0
+and returns to turquoise. The earlier alerts keep their coral backgrounds.
+Meanwhile the event table appends messages and the station table updates
+existing rows, so the three panels move at different rates.
+
+</details>
 
 [Pulso](../../examples/declarative/live_stream.yaml) streams synthetic
 load every 400 ms. Review the embedded Python command before granting
@@ -493,9 +506,9 @@ The featured applications ran in Linux pseudoterminals with
 Farol, Travessia and Disco used `sul`. Arco, Ramo and Pulso used their
 inline palettes. A terminal decoder read the ANSI output. The
 images use the resulting cells, JetBrains Mono, a 12 × 24 pixel grid,
-24 pixels of margin and a dark terminal background. Farol, Ramo and
-Pulso show the Python runner. The studio images and animated steps are from the
-native runner. The GIF timing is for reading. Your machine's clock,
+24 pixels of margin and a dark terminal background. The Python runner
+produced the stills of Farol, Ramo and Pulso. The native runner produced
+the studio images and all three animations. The GIF timing is for reading. Your machine's clock,
 counters and process population will differ.
 
 The [individual documents](../demos/yaml/) exercise all 35 registered
