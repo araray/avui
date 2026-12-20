@@ -378,6 +378,7 @@ class _Composer:
         path: Path,
         chain: tuple[SourceLocation, ...],
         depth: int,
+        package: SourceDocument | None = None,
     ) -> SourceDocument | None:
         if depth > self.options.max_import_depth:
             self.diagnostics.append(
@@ -407,7 +408,11 @@ class _Composer:
             return None
 
         self.stack.append(canonical)
-        loaded = load_app_source(canonical, self.options.source_limits)
+        loaded = (
+            SourceResult(package)
+            if package is not None
+            else load_app_source(canonical, self.options.source_limits)
+        )
         self.environment_error |= loaded.environment_error
         self.diagnostics.extend(
             replace(diagnostic, import_chain=chain) for diagnostic in loaded.diagnostics
@@ -480,49 +485,60 @@ class _Composer:
                             )
                         )
                         continue
+                    prepared: SourceDocument | None = None
                     if source.startswith("pkg:"):
-                        self.diagnostics.append(
-                            _diagnostic(
-                                local,
-                                _IMPORT_PACKAGE,
-                                "package imports require the deterministic package resolver and lockfile path",
-                                child_path(import_path, "from"),
+                        from ._packages import resolve
+
+                        try:
+                            imported_path, prepared = resolve(
+                                self.root.parent, declaration, self.options.source_limits
                             )
-                        )
-                        continue
-                    if "://" in source:
-                        self.diagnostics.append(
-                            _diagnostic(
-                                local,
-                                _IMPORT_NETWORK,
-                                "network imports are disabled in the core offline loader",
+                        except (ValueError, TypeError, RuntimeError, OSError) as error:
+                            self.diagnostics.append(_diagnostic(
+                                local, _IMPORT_PACKAGE, f"{source[:384]}: {error}",
                                 child_path(import_path, "from"),
-                            )
-                        )
+                            ))
+                            continue
+                    elif package is not None:
+                        self.diagnostics.append(_diagnostic(
+                            local, _IMPORT_PACKAGE, "package dependencies must be locked pkg: imports",
+                            child_path(import_path, "from"),
+                        ))
                         continue
-                    relative = source[5:] if source.startswith("file:") else source
-                    requested = Path(relative)
-                    if not relative:
-                        self.diagnostics.append(
-                            _diagnostic(
-                                local,
-                                _IMPORT_PATH,
-                                "file import path must not be empty",
-                                child_path(import_path, "from"),
+                    else:
+                        if "://" in source:
+                            self.diagnostics.append(
+                                _diagnostic(
+                                    local,
+                                    _IMPORT_NETWORK,
+                                    "network imports are disabled in the core offline loader",
+                                    child_path(import_path, "from"),
+                                )
                             )
-                        )
-                        continue
-                    if requested.is_absolute():
-                        self.diagnostics.append(
-                            _diagnostic(
-                                local,
-                                _IMPORT_PATH,
-                                "file import paths must be relative",
-                                child_path(import_path, "from"),
+                            continue
+                        relative = source[5:] if source.startswith("file:") else source
+                        requested = Path(relative)
+                        if not relative:
+                            self.diagnostics.append(
+                                _diagnostic(
+                                    local,
+                                    _IMPORT_PATH,
+                                    "file import path must not be empty",
+                                    child_path(import_path, "from"),
+                                )
                             )
-                        )
-                        continue
-                    imported_path = _resolved(canonical.parent / requested)
+                            continue
+                        if requested.is_absolute():
+                            self.diagnostics.append(
+                                _diagnostic(
+                                    local,
+                                    _IMPORT_PATH,
+                                    "file import paths must be relative",
+                                    child_path(import_path, "from"),
+                                )
+                            )
+                            continue
+                        imported_path = _resolved(canonical.parent / requested)
                     if not _within(imported_path, self.roots):
                         self.diagnostics.append(
                             _diagnostic(
@@ -534,7 +550,7 @@ class _Composer:
                         )
                         continue
                     child_chain = (*chain, local.location_for(import_path))
-                    child = self.expand(imported_path, child_chain, depth + 1)
+                    child = self.expand(imported_path, child_chain, depth + 1, prepared)
                     if child is None:
                         if self.aggregate_limit_reached:
                             break

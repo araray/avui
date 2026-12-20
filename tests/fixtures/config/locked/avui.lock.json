@@ -1,0 +1,10 @@
+{
+  "packages": {
+    "flowers": {
+      "digest": "sha256:3a7a14f6e45f1737030f56ae600b941cb9217d8325741180eb504f37eb4403e2",
+      "path": "flowers",
+      "version": "1.4.2"
+    }
+  },
+  "schema": "avui.lock/v1"
+}

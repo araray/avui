@@ -1,0 +1,9 @@
+schema: avui.app/v1
+application: {name: Jardim, id: org.avui.jardim, profile: core}
+imports:
+  - from: "pkg:flowers@^1.4"
+    as: field
+    with: {title: "Jardim do Sul"}
+    slots:
+      flowers:
+        - {type: label, id: flower, text: "Flor de maio"}

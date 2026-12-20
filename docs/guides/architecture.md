@@ -70,11 +70,59 @@ the source label has been constructed successfully. No active provider
 has replaced its initial value. To exercise that second path, use the
 [recording recipe](usage.md#headless-testing).
 
-The code admits ordinary composed imports. Both
-[Python](../../python/avui/config/composition.py) and
-[C++](../../cpp/src/config/composition.cpp) explicitly return
-`AVC-IMPORT-PACKAGE` for `pkg:`. Finding an import syntax in the spec is
-insufficient evidence that a registry and lockfile resolver are present.
+For reusable screens, composition also resolves
+[locked local packages](#local-packages) before interpolating application
+references. The [Python resolver](../../python/avui/config/_packages.py)
+and [native resolver](../../cpp/src/config/packages.hpp) check the same
+directory, entry bytes, version range and parameter bindings.
+
+### Local packages
+
+Start with [Jardim](../../tests/fixtures/config/locked/app.yaml). The app
+owns the title and one flower label. The package owns the frame and its
+position. An import gives the contributed view the name `field/main`.
+
+```yaml
+imports:
+  - from: "pkg:flowers@^1.4"
+    as: field
+    with: {title: "Jardim do Sul"}
+    slots:
+      flowers:
+        - {type: label, id: flower, text: "Flor de maio"}
+```
+
+The importer explicitly pins one local directory per package. From the
+repository root, run the following checks without changing any files.
+
+```sh
+garden=tests/fixtures/config/locked
+python scripts/lock_packages.py "$garden/app.yaml" "$garden/flowers" --check
+avui validate "$garden/app.yaml"
+build/cpp/avui-run run "$garden/app.yaml" --render-once --trust trusted
+```
+
+To publish a changed local package, review its manifest and entry, then
+run the first command without `--check` and include **all** chosen
+directories. The command replaces the whole lockfile beside the app.
+Review that diff and run both validators. Neither validator rewrites
+the lock. The pin generator records your exact selections. It does
+not download packages or choose from a global registry.
+
+| Step | Contract |
+|---|---|
+| Locate | The root app’s `avui.lock.json` uses `avui.lock/v1`. Its `packages` keys form the allowlist. The relative directory must resolve inside the app tree |
+| Check | Compare the exact locked version with the requested SemVer range using the existing plugin range evaluator. Check identity in [avui.pkg.json](../../tests/fixtures/config/locked/flowers/avui.pkg.json) |
+| Verify bytes | The digest covers raw manifest bytes, one LF byte and raw entry bytes, in that order. Both readers parse the entry from the verified buffer. Even a comment changes the digest |
+| Bind | The [entry](../../tests/fixtures/config/locked/flowers/garden.yaml) uses a whole scalar `${param:title}`. A declared parameter accepts `string`, `boolean`, `integer` or `number`. An omitted parameter needs a typed default |
+| Insert | A whole `${slot:flowers}` receives a list of child declarations. An omitted slot supplies an empty list. Extra keys in `with` or `slots` fail. Inserted values undergo no second round of package substitution |
+| Compose | Imported widgets and references follow normal alias expansion. Nested package dependencies need their own pins. An entry cannot reach additional unpinned YAML by relative import |
+
+In a copy, change `^1.4` to `^2`, then try passing a number as the title.
+Each failure produces `AVC-IMPORT-PACKAGE` at the import’s `from` field.
+Correct the cause before updating the lock. A lockfile records a reviewed
+choice and detects drift. Treat it as part of the same trust boundary as
+the application. This implementation supports local directories only.
 
 ## 3. Trace a live sample
 

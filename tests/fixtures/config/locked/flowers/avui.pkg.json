@@ -1,0 +1,8 @@
+{
+  "schema": "avui.pkg/v1",
+  "name": "flowers",
+  "version": "1.4.2",
+  "parameters": {"title": {"type": "string", "default": "Jardim"}},
+  "slots": ["flowers"],
+  "entry": "garden.yaml"
+}

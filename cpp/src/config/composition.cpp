@@ -1,5 +1,6 @@
 // Declarative include composition + interpolation (Table 8.8 stages 3-4).
 #include <avui/config/composition.hpp>
+#include "packages.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -526,7 +527,8 @@ class Composer {
   private:
     std::optional<SourceDocument>
     expand(const std::filesystem::path& path,
-           const std::vector<SourceLocation>& chain, std::size_t depth) {
+           const std::vector<SourceLocation>& chain, std::size_t depth,
+           std::optional<SourceDocument> package = std::nullopt) {
         if (depth > options_.max_import_depth) {
             Diagnostic diagnostic;
             diagnostic.code = std::string(kImportLimit);
@@ -566,8 +568,12 @@ class Composer {
         }
 
         stack_.push_back(canonical);
-        SourceResult loaded =
-            load_app_source(canonical.string(), options_.source_limits);
+        SourceResult loaded;
+        if (package) {
+            loaded.document = std::move(package);
+        } else {
+            loaded = load_app_source(canonical.string(), options_.source_limits);
+        }
         environment_error_ = environment_error_ || loaded.environment_error;
         for (Diagnostic& diagnostic : loaded.diagnostics) {
             diagnostic.import_chain = chain;
@@ -638,43 +644,56 @@ class Composer {
                         }
                         alias = declaration["as"].get<std::string>();
                     }
+                    std::filesystem::path resolved;
+                    std::optional<SourceDocument> prepared;
                     if (from.rfind("pkg:", 0) == 0) {
-                        add_diagnostic(
-                            diagnostics_, local, std::string(kImportPackage),
-                            "package imports require the deterministic package "
-                            "resolver and lockfile path",
-                            child_path(import_path, "from"));
-                        continue;
-                    }
-                    if (from.find("://") != std::string::npos) {
-                        add_diagnostic(
-                            diagnostics_, local, std::string(kImportNetwork),
-                            "network imports are disabled in the core offline "
-                            "loader",
-                            child_path(import_path, "from"));
-                        continue;
-                    }
-                    std::string relative = from;
-                    if (relative.rfind("file:", 0) == 0) {
-                        relative.erase(0, 5);
-                    }
-                    if (relative.empty()) {
-                        add_diagnostic(diagnostics_, local,
-                                       std::string(kImportPath),
-                                       "file import path must not be empty",
+                        try {
+                            auto result = packages::resolve(
+                                root_.parent_path(), declaration, options_.source_limits);
+                            resolved = std::move(result.first);
+                            prepared = std::move(result.second);
+                        } catch (const std::exception& error) {
+                            add_diagnostic(diagnostics_, local, std::string(kImportPackage),
+                                           from.substr(0, 384) + ": " + error.what(),
+                                           child_path(import_path, "from"));
+                            continue;
+                        }
+                    } else if (package) {
+                        add_diagnostic(diagnostics_, local, std::string(kImportPackage),
+                                       "package dependencies must be locked pkg: imports",
                                        child_path(import_path, "from"));
                         continue;
+                    } else {
+                        if (from.find("://") != std::string::npos) {
+                            add_diagnostic(
+                                diagnostics_, local, std::string(kImportNetwork),
+                                "network imports are disabled in the core offline "
+                                "loader",
+                                child_path(import_path, "from"));
+                            continue;
+                        }
+                        std::string relative = from;
+                        if (relative.rfind("file:", 0) == 0) {
+                            relative.erase(0, 5);
+                        }
+                        if (relative.empty()) {
+                            add_diagnostic(diagnostics_, local,
+                                           std::string(kImportPath),
+                                           "file import path must not be empty",
+                                           child_path(import_path, "from"));
+                            continue;
+                        }
+                        const std::filesystem::path raw(relative);
+                        if (raw.is_absolute()) {
+                            add_diagnostic(diagnostics_, local,
+                                           std::string(kImportPath),
+                                           "file import paths must be relative",
+                                           child_path(import_path, "from"));
+                            continue;
+                        }
+                        resolved =
+                            canonical_path(canonical.parent_path() / raw);
                     }
-                    const std::filesystem::path raw(relative);
-                    if (raw.is_absolute()) {
-                        add_diagnostic(diagnostics_, local,
-                                       std::string(kImportPath),
-                                       "file import paths must be relative",
-                                       child_path(import_path, "from"));
-                        continue;
-                    }
-                    const std::filesystem::path resolved =
-                        canonical_path(canonical.parent_path() / raw);
                     const bool allowed =
                         std::any_of(roots_.begin(), roots_.end(),
                                     [&resolved](const auto& root) {
@@ -690,7 +709,7 @@ class Composer {
                     std::vector<SourceLocation> child_chain = chain;
                     child_chain.push_back(local.location_for(import_path));
                     std::optional<SourceDocument> child =
-                        expand(resolved, child_chain, depth + 1);
+                        expand(resolved, child_chain, depth + 1, std::move(prepared));
                     if (!child.has_value()) {
                         if (aggregate_limit_reached_) {
                             break;

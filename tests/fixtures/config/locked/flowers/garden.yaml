@@ -1,0 +1,9 @@
+schema: avui.app/v1
+application: {name: Flowers, id: org.avui.flowers, profile: core}
+views:
+  main:
+    children:
+      - type: frame
+        id: garden
+        title: "${param:title}"
+        children: "${slot:flowers}"
