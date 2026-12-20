@@ -1,5 +1,199 @@
 # AGENTS_CONTEXT.md — AVUI project handoff
 
+## Handoff 2026-12-19 (late) — post Wave M · read this first
+
+Written at `b215af3` (Wave M docs fold-in). The DESIGN R0–R7 sections
+below carry their own detail; the Aug-dated reference sections further
+down ("Current checkpoint", "§9 Current handoff 2026-08-30") are
+historical. This section is the current operating state.
+
+### 0. What AVUI is (30 seconds)
+
+AVUI is a dual-runtime TUI framework: a C++17 core (`cpp/`) with a
+mirrored Python package (`python/avui`), driven by a declarative YAML
+app schema (`schemas/avui.app.v1.schema.json`), with recorded/
+replayable sessions, a REPL/agent profile with plugin-adapter
+discovery, and polyglot bindings (C, Rust, Go, Java, Node/TS,
+FreePascal, .NET, Swift under `bindings/`). Normative specs are
+`docs/specs/00…16-*.md` (mirrored in `docs/consolidated/`);
+`docs/progress_matrix.md` is the 798-row requirement implementation
+ledger. The external planning/analysis repo `/av/data/repos/docs/avui/`
+holds: `tui-library-surveys/` (the swarm extraction of
+rich/python-prompt-toolkit/textual), `DESIGN/` (the multi-part
+00–21 design extending `NEXT/`), `NEXT/` (the current spec line),
+`archive/` (historical docs after the organize pass), the owner's
+issue register `issues.md`, and the 2026-12-19 implementation audit
+(`IMPLEMENTATION-AUDIT.md`, `audit-2026-12-19/`).
+
+### 1. Non-negotiable machine rules (violations froze this host twice)
+
+- **Compile cap: at most 4 cores machine-wide, always.** Never raw
+  `cmake`/`make`/`-j`. Use the slot script (lives in volatile /tmp —
+  recreate after a reboot from this recipe):
+  2 flock slots at `/tmp/avui-build-slots/slot.{1,2}` × `--parallel 2`
+  = 4 cores. `bash /tmp/avui_build4.sh <build-tree> [cmake --build
+  args…]` blocks until a slot frees (queueing is normal). The polyglot
+  stager `bindings/scripts/stage-native.sh` shares the same slot set
+  and is the only other sanctioned build path.
+- **No full battery leg concurrently with a build.** Serialize legs.
+- **Focused gtest:** `env -u LD_LIBRARY_PATH
+  build/cpp/tests/avui_tests --gtest_filter='Suite*.*'` — dots in
+  filter patterns are literal; `Suite.*` matches nothing when the real
+  suite name has a suffix (use `Suite*.*`).
+- **Never edit the shared frozen matrix fixture**
+  `tests/cli/avui_cli_record_replay_matrix_v1.json` (and its native
+  counterpart). Tests read it; a wave that needs a case change stops
+  and reports instead.
+- **The owner works in this tree concurrently** (branding/, docs
+  assets, examples, manuals landed mid-wave tonight). Always
+  `git status` first; stage explicit paths only; never `git add -A`
+  or `git commit -a`; leave the owner's untracked dirs alone.
+- Python: `cd python && .venv/bin/python -m pytest … -q`; ruff via
+  `/av/avalon/builds/pyenv/shims/ruff check python/avui python/tests`.
+  No brew installs on this host.
+
+### 2. Battery — commands and current baselines (all green at `b215af3`)
+
+| Leg | Command | Baseline |
+|---|---|---|
+| ruff | `/av/avalon/builds/pyenv/shims/ruff check python/avui python/tests` | clean |
+| python surfaces | `pytest tests/test_api_surface.py tests/test_cpp_api_surface.py -q` | 26 |
+| extended 13-file | `pytest tests/test_backend_ansi_vt.py tests/test_render_pipeline.py tests/test_style_markup.py tests/test_widgets_table.py tests/test_text_core.py tests/test_i18n_format.py tests/test_cli_recording_adapter.py tests/test_persistence_recording.py tests/test_persistence_replay.py tests/test_cli.py tests/test_cli_record_replay_matrix.py tests/test_config_binding_runtime.py tests/test_control_dispatcher.py -q` | 298 |
+| gallery+polyglot | `pytest tests/test_examples.py tests/test_polyglot_examples.py -q` | 34 |
+| ctest examples | `ctest --test-dir build -R '^example_'` | 19/19 |
+| full gtest | `env -u LD_LIBRARY_PATH build/cpp/tests/avui_tests` | 2613 passed / 0 failed / 2 env-skips |
+| audit | `python3 scripts/audit_governance.py` | PASS (798 reqs, 63 findings, all excepted) |
+| api surface | `python3 scripts/generate_cpp_api_surface.py --check` | rc 0 |
+
+Known env-skips (pre-existing pair): `EmbeddingNoSideEffects.SubprocessHarness`,
+`UnicodeSelection.IcuDeclaresDataProvenanceWithoutDownload`.
+Public-header changes require regenerating `cpp/api_surface.json`
+(same script without `--check`); commit the regen and verify
+`--check` rc 0 before landing.
+
+### 3. Wave ledger since the DESIGN waves (all commits on main)
+
+| Wave | Scope | Commits |
+|---|---|---|
+| Docs organize | external docs repo re-indexed (current/historical map in its `README.md`; `archive/`) | external repo |
+| Feature extraction | swarm survey of rich/prompt-toolkit/textual → `tui-library-surveys/{rich,prompt-toolkit,textual,comparison}` | external repo |
+| DESIGN extension | `DESIGN/00–21` extending `NEXT/`; in-repo specs 00–16 amended | external + R0–R7 sections below |
+| DESIGN R0–R7 | governance, landing and ratification waves (full detail in sections below) | `d2678d9`…`10d2a8b` |
+| Arcade A | bilingual `theme_parade` + `color_roundtrip` examples; gallery repair | `89179ac`, `e47b827` |
+| Arcade B | bilingual `boot_cinematic`, `focus_timer`, `kanban_deck`, `million_rows` (byte-parity fixtures) | `02ea031` |
+| Arcade C | bilingual `worker_forge`, `harness_theater`, `terminal_probe`, `i18n_hello`, `morning_briefing`; boot live-path fix | `043f3b2` |
+| Polyglot D | shared native staging (`stage-native.sh`) + C and Rust embedding fives + runners | `c210743`, `8173e88` |
+| Polyglot E | Go, Java, Node/TS, FreePascal embedding fives + 30-case parity pytest | `57c9732` |
+| Wave H | defect batch: terminal byte path, lazy tables, tree sync, text/i18n seams, headless record; docs | `fa8aa7c`, `216e1c9` |
+| Wave I | C ABI session resize + re-acquire-after-release; binding 03 extensions | `fee0fc9`, `bde7f0a` |
+| Wave J | requirement-ledger refresh; default-theme design intent; stale citation fixes | `9d7804a`, `65a3f9f` |
+| Wave K | FramePipeline layout-root parity; rebirth gate closes app_ swap; `record --fps` both CLIs; lazy-safe table models; docs | `459d977`, `983d0b2`, `859f605`, `bafe1a2`, `b8a571e`, `d504c8f` |
+| Wave L | record carries the full run-flag surface in both CLIs (`record == run --record`); two-phase rebirth + observer seam; docs | `2f6401a`, `f028bd1`, `a6945c6`, `2dbf71a` |
+| Owner evening wave | Trama identity, workflow illustrations, API indexes, illustrated manuals, component examples, `view.resized` fix (owner-authored, landed interleaved) | `37f2a4d`…`b5a30d2` |
+| Wave M | native strict-stdio enforcement wired; record surface applies colors + plugin discovery; python exit-1 silent mirror; staging skew fix; docs | `baafbde`, `6e45620`, `293ed8a`, `b215af3` |
+
+Wave M in one paragraph each residual: (1) the orphaned
+`avui::runtime::TerminalStdioCapture` guard gained its live
+construction site — `RuntimeSessionConfig.strict_stdio` installs it
+while a non-headless backend owns the terminal (acquire/resume install,
+idempotent release before every restoration write, release/reinstall
+around managed suspension, headless skip exactly like Python);
+violations escalate once through an emergency lifecycle-lane post;
+`run --strict-stdio` carries end-to-end; record carries it live for
+integrator runners, inert on headless by design (`6e45620`).
+(2) record now applies `--colors` (shared closed-set parser
+`avui::cli::parse_run_colors`, `optional<ColorLevel>` on
+`RecordInvocation`, discovery override with ascii-forces-Colors8
+precedence — proven end-to-end: a recorded capabilities stream
+carries level 256 through the real `avui-run` binary) and plugin
+discovery through the shared loader factored into the private
+`cpp/apps/cli/run_plugins.hpp` (same diagnostics as run). (3) Python
+`record` mirrors run's exit-1 content faults silently
+(`RecordingContentFault`, report rendered before the fault only when a
+capture exists; byte-exact cross-spelling tests, both exit categories;
+`baafbde`). En route, the battery caught a real infrastructure
+defect: `stage-native.sh` built the staged core/config pair only if
+missing while always recompiling the C wrapper, so any runtime header
+change produced a fresh-wrapper/stale-core DSO skew that SIGSEGV'd
+`bindings/java`'s 03 example — fixed by an unconditional
+incremental core build and a full restage (`293ed8a`).
+
+### 4. Protocols that produced this work (how to continue the same way)
+
+- **Swarms are a standing owner instruction.** The orchestrator
+  investigates and pins ground truth itself (anchors, file:line,
+  commands), then launches coder agents in the background with
+  self-contained briefs containing those anchors; one brief per
+  isolated scope; agents get the machine rules verbatim and are told
+  which shared files they must not touch.
+- **Agents never commit.** The orchestrator does ALL commits, per
+  scope, on arrival ("commit often" — never end-of-wave batching).
+  Review-on-arrival: read the agent's report, `git diff` its claimed
+  scope, verify scope isolation, rerun the focused suites yourself,
+  and when a CLI changed, spot-check through the real binary (the
+  in-process tests don't catch stale on-disk binaries — rebuild
+  `avui_cli` too). Two review catches from Wave M worth remembering:
+  a test harness leaking mkstemp scratch in /tmp (unlink at ctor —
+  the fd survives on the open inode), and an agent deviation from the
+  brief that turned out correct (verify before reverting).
+- **Dead/timed-out agents resume by id** (`Agent(resume=…)`) — the
+  resumed agent keeps its context; re-briefing is the fallback (full
+  brief texts are recoverable from the parent session's wire log).
+- **Commit message style:** subject + body citing spec rows
+  (AVUI-XXX-NNN, Table N.N), design decisions, honest deltas of test
+  counts, and the verification evidence. Evidence sentences land in
+  `docs/progress_matrix.md` rows per wave (see the AVUI-CLI-010 and
+  AVUI-PLG-026…028 Wave M tails for the pattern).
+- **Session mechanics (any agent, any harness):** per-session logs live
+  in `~/.kimi-code/sessions/<workdir>/session_<uuid>/agents/` —
+  `main/wire.jsonl` for the orchestrator (it holds each Agent tool
+  call + the subagent's returned result), `agent-<N>/wire.jsonl` for
+  each subagent's own steps. Append-only JSONL; long tool results spill
+  to `agents/main/tasks/<task-id>/output.log`. Grep a keyword for
+  line numbers, then read single lines (records are very long).
+
+### 5. Residuals, known gaps, open questions (honest, post-Wave-M)
+
+- **AV-01 — ListView export SIGSEGV (intermittent).** Owner register
+  item (`issues.md`, ctest case 1477). Ran green in both full gtest
+  passes on 2026-12-19 late; never traced. Investigate before touching
+  ListView export code; preserve the first failure.
+- **The owner's register baseline predates tonight's fixes** (it
+  audits `baafbde`): its JVM-resize crash is FIXED by `293ed8a`
+  (stage-native DSO skew, not a code bug). Cross-check the register's
+  open items against Wave K/L/M commits before re-working anything.
+- **AVUI-PLG-026 acceptance criterion** (pseudo-terminal VT-parser
+  dev-mode scenario) remains the designed open probe for strict-stdio;
+  the guard itself is proven at the session layer (4 tests).
+- **Non-strict `capture_stdio` is Python-only** (python/avui session
+  `capture_stdio`); native wiring is strict-only by wave boundary —
+  lifting it would need a RuntimeSessionConfig + guard-mode decision.
+- **Native record/run print a uniform `cannot finalize recording:`
+  wrap on recording-path faults** — byte-identical across both
+  native spellings (verified), so no parity gap; cross-runtime
+  diagnostic wording differs by design (the shared matrix fixture
+  contracts per-runtime parity, not cross-runtime byte equality).
+- **Python curated-surface asymmetry** (render/backend/text/i18n
+  uncurated) is deliberate — see the curated-surface policy.
+- **Aggregate remainder:** 155 partial + 5 deferred requirements and
+  a 51-ID DESIGN-proposed remainder outside the matrix aggregate
+  (R7 section below); the external audit counts 617/798 complete
+  at `baafbde`.
+- `/tmp` volatility: the build4 script and slot directory vanish on
+  reboot — recreate from the §1 recipe before building.
+
+### 6. Quickstart for whoever picks this up
+
+1. Read §1 (machine rules) — they are load-bearing on this host.
+2. Run the §2 battery legs to establish your own baseline; reconcile
+   any drift against the table before believing a "failure".
+3. Pick work from §5, the owner's register, or the matrix Partial
+   rows; check `docs/progress_matrix.md` for the wave-evidence
+   pattern of the rows you will touch.
+4. Swarm it: pin ground truth yourself, brief, launch in background,
+   review on arrival, commit per scope, fold evidence into the matrix,
+   run the serialized battery, report honestly.
+
 ## DESIGN R7 wave — testing/devtools harness landing + ratification · 2026-12-18
 
 R7 landed its scope at d2678d9 (agents 122-126) — the
