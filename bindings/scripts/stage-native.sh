@@ -52,13 +52,19 @@ if (( slot_fd < 0 )); then
 fi
 trap "flock -u $slot_fd 2>/dev/null || true; flock -u 201 2>/dev/null || true" EXIT
 
-if [[ ! -f "$BUILD/cpp/libavui_core.so" ]]; then
+if [[ ! -f "$BUILD/CMakeCache.txt" ]]; then
     cmake -S "$ROOT" -B "$BUILD" \
         -DAVUI_BUILD_SHARED=ON -DAVUI_BUILD_STATIC=OFF \
         -DAVUI_BUILD_TESTS=OFF -DAVUI_BUILD_EXAMPLES=OFF -DAVUI_BUILD_CLI=OFF \
         -DAVUI_BUILD_ANSI_VT=OFF -DAVUI_INSTALL=OFF -DCMAKE_BUILD_TYPE=Release
-    cmake --build "$BUILD" --parallel 2 --target avui_core avui_config
 fi
+# Always run the incremental core/config build: the C ABI wrapper below
+# is recompiled against the CURRENT worktree headers on every staging
+# run, so the shared pair it links must be brought up to date too —
+# a wrapper newer than its core libraries is a version skew (ODR across
+# DSOs) that crashes embedders. On an unchanged worktree this is a
+# no-op dependency check, so per-run cost stays negligible.
+cmake --build "$BUILD" --parallel 2 --target avui_core avui_config
 
 # The worktree CMakeLists predates the E1/A1 source additions (packaging is
 # K1's later task), so the C ABI facade and the runtime sources it wraps are
