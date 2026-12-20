@@ -628,10 +628,12 @@ class ApplicationRecorder:
             if path != self._written_metadata.path:
                 raise RecordingError("recording was already finalized to another path")
             return self._written_metadata
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         encoded = self._encoded()
+        # Reject invalid streams before touching an existing destination.
+        metadata = decode_recording(encoded, path=path).metadata
         temporary_name: str | None = None
         try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with tempfile.NamedTemporaryFile(
                 "wb",
                 dir=path.parent,
@@ -658,8 +660,7 @@ class ApplicationRecorder:
                 except OSError:
                     pass
         self._finalized = True
-        loaded = load_recording(path, max_bytes=self._max_bytes)
-        self._written_metadata = loaded.metadata
+        self._written_metadata = metadata
         return self._written_metadata
 
 
@@ -887,7 +888,13 @@ def decode_recording(payload: bytes, *, path: Path | None = None) -> LoadedRecor
         tuple(sequence for sequence, _tick, _tree in semantic), "semantic"
     )
     _ordered_sequences(tuple(event.seq for event in inputs), "input")
-    _ordered_sequences(tuple(sample.sequence for sample in providers), "provider")
+    # Providers allocate independent counters. Interleaving is meaningful,
+    # so check each source in delivery order without sorting or renumbering.
+    last_sample: dict[str, int] = {}
+    for sample in providers:
+        if sample.sequence <= last_sample.get(sample.source_id, -1):
+            raise RecordingError("recording provider sequence is not strictly increasing")
+        last_sample[sample.source_id] = sample.sequence
     _ordered_sequences(
         tuple(sequence for sequence, _profile in capabilities), "capability"
     )

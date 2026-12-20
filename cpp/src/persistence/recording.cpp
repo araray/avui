@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cerrno>
 #include <cmath>
+#include <map>
 #include <cstring>
 #include <fstream>
 #include <ios>
@@ -629,6 +630,9 @@ ApplicationRecorder::finalize(const std::filesystem::path &path,
     return *written_metadata_;
   }
   const std::string encoded = encoded_bytes();
+  // Validate before publication. A bad capture must never replace a
+  // previously valid file, including when a custom writer is injected.
+  const LoadedRecording loaded = decode_recording(encoded, path);
   try {
     writer.write(path, encoded);
   } catch (const RecordingError &) {
@@ -637,9 +641,6 @@ ApplicationRecorder::finalize(const std::filesystem::path &path,
     throw RecordingIOError("cannot write recording: " + bounded(error.what()));
   }
   finalized_ = true;
-  // In-memory round-trip self-check (injected writers may target any
-  // storage, so verification never assumes filesystem content).
-  const LoadedRecording loaded = decode_recording(encoded, path);
   written_metadata_ = loaded.metadata();
   return *written_metadata_;
 }
@@ -884,12 +885,17 @@ LoadedRecording decode_recording(std::string_view payload,
     input_sequences.push_back(event.seq);
   }
   require_ordered_sequences(input_sequences, "input");
-  std::vector<std::uint64_t> provider_sequences;
-  provider_sequences.reserve(loaded.providers.size());
+  // Each provider owns its counter. Preserve delivery order across
+  // providers and require strictly increasing sequences within each one.
+  std::map<std::string, std::uint64_t> last_sample;
   for (const auto &sample : loaded.providers) {
-    provider_sequences.push_back(sample.sequence);
+    const auto previous = last_sample.find(sample.source_id);
+    if (previous != last_sample.end() && sample.sequence <= previous->second) {
+      fail(RecordingErrorCode::Malformed,
+           "recording provider sequence is not strictly increasing");
+    }
+    last_sample[sample.source_id] = sample.sequence;
   }
-  require_ordered_sequences(provider_sequences, "provider");
   std::vector<std::uint64_t> capability_sequences;
   capability_sequences.reserve(loaded.capabilities.size());
   for (const auto &entry : loaded.capabilities) {

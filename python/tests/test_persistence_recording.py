@@ -115,6 +115,33 @@ def test_recording_round_trip_redacts_bounds_and_verifies_headlessly(
     assert result.to_json()["network_accessed"] is False
 
 
+@pytest.mark.parametrize("last", [2, 3, 4])
+def test_provider_sequence_is_local_to_source(tmp_path: Path, last: int) -> None:
+    path = tmp_path / "interleaved.json"
+    recorder = ApplicationRecorder(
+        application_id="com.example.recording",
+        application_version="1.2.3",
+        configuration={"schema": "avui.app/v1", "application": {"id": "com.example.recording"}},
+    )
+    prefix = "avui://app/com.example.recording/provider/"
+    samples = [
+        Sample(20, 0, 3, prefix + "price"),
+        Sample("ready", 1, 1, prefix + "status"),
+        Sample(21, 2, last, prefix + "price"),
+    ]
+    for sample in samples:
+        assert recorder.capture_provider(sample)
+    assert recorder.capture_capabilities(1, CapabilityProfile())
+    assert recorder.capture_frame(3, frame(1))
+    if last <= 3:
+        with pytest.raises(RecordingError, match="provider sequence"):
+            recorder.finalize(path)
+        assert not path.exists()
+    else:
+        recorder.finalize(path)
+        assert list(load_recording(path).providers) == samples
+
+
 def test_input_free_capture_finalizes_and_verifies_headlessly(
     tmp_path: Path,
 ) -> None:

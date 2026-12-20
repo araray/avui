@@ -234,6 +234,31 @@ TEST(RecordingRoundTrip, CapturesAndDecodesAllFiveStreams) {
 
 // The headless CLI capture injects no input: a provider sample, one
 // capability profile, and one frame alone finalize and decode cleanly.
+TEST(RecordingRoundTrip, ProviderCountersAreIndependentButOrderedPerSource) {
+  for (const auto last : {2u, 3u, 4u}) {
+    MemoryWriter writer;
+    ApplicationRecorder recorder(base_options());
+    ASSERT_TRUE(recorder.capture_provider(make_sample(3, 0, 20)));
+    auto other = make_sample(1, 1, "ready");
+    other.source_id = "avui://app/hello/provider/status";
+    ASSERT_TRUE(recorder.capture_provider(other));
+    ASSERT_TRUE(recorder.capture_provider(make_sample(last, 2, 21)));
+    ASSERT_TRUE(recorder.capture_capabilities(1, make_profile()));
+    ASSERT_TRUE(recorder.capture_frame(3, make_frame(1, "AVUI record corpus")));
+    if (last <= 3) {
+      EXPECT_THROW(recorder.finalize("/virtual/interleaved.json", writer),
+                   RecordingError);
+      EXPECT_TRUE(writer.bytes().empty());
+    } else {
+      recorder.finalize("/virtual/interleaved.json", writer);
+      const auto loaded = decode_recording(writer.bytes(), writer.target());
+      ASSERT_EQ(loaded.providers.size(), 3u);
+      EXPECT_EQ(loaded.providers[1].source_id, other.source_id);
+      EXPECT_EQ(loaded.providers[1].sequence, 1u);
+    }
+  }
+}
+
 TEST(RecordingRoundTrip, InputFreeCaptureFinalizesAndDecodes) {
   MemoryWriter writer;
   ApplicationRecorder recorder(base_options());
