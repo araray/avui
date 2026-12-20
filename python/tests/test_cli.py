@@ -2152,6 +2152,50 @@ def test_native_runner_runtime_failure_writes_crash_pointer(
     assert report["application"]["id"] == "com.example.demo"
     assert report["retention"]["payloadPolicy"] == "metadata-only"
 
+    if sys.platform == "linux":
+        prefix = result.stderr.partition("avui: fatal error;")[0].encode()
+        _check_watchdog_after_restoration(runner, config, tmp_path / "slow", prefix)
+
+
+def _check_watchdog_after_restoration(
+    runner: Path, config: Path, state: Path, prefix: bytes
+) -> None:
+    """Hold the crash pointer in a full pipe and deliver a late watchdog tick."""
+    import fcntl
+    import signal
+    import time
+
+    report = state / "avui/com.example.demo/com.example.demo.crash.json"
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb", buffering=0) as reader, os.fdopen(
+        write_fd, "wb", buffering=0
+    ) as writer:
+        # Leave space only for the CLI diagnostics preceding the fatal line.
+        capacity = fcntl.fcntl(write_fd, fcntl.F_SETPIPE_SZ, 4096)
+        padding = b"." * (capacity - len(prefix))
+        assert writer.write(padding) == len(padding)
+        with subprocess.Popen(
+            [runner, "run", config],
+            env={**os.environ, "TERM": "xterm-256color", "XDG_STATE_HOME": str(state)},
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=writer,
+        ) as child:
+            writer.close()
+            try:
+                deadline = time.monotonic() + 30
+                while not report.exists() and time.monotonic() < deadline:
+                    assert child.poll() is None
+                    time.sleep(0.005)
+                assert report.exists()
+                # No real ten-second timeout needed. The guard must already
+                # ignore SIGALRM when storage and diagnostic output begin.
+                child.send_signal(signal.SIGALRM)
+                assert reader.read(capacity) == padding + prefix
+                assert child.wait(timeout=10) == 2
+                assert reader.read().endswith(f"crash report: {report}\n".encode())
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
 
 def test_native_runner_selects_named_and_file_themes_with_stable_exit_codes(
     tmp_path: Path,

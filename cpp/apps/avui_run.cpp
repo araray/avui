@@ -1122,10 +1122,11 @@ int run(const Options &options) {
       // watchdog bounds that teardown (AVUI-REL-015 last resort).
       arm_exit_watchdog();
       host.reset();
-      const int exit_code = write_fatal_crash_report(
-          options, crash_application, error, 2, lifecycle_state, diagnostics);
       disarm_exit_watchdog();
-      return exit_code;
+      // The terminal is restored. A slow report write must not trigger
+      // emergency recovery or replace the original failure status with 70.
+      return write_fatal_crash_report(
+          options, crash_application, error, 2, lifecycle_state, diagnostics);
     }
     std::cerr << "avui: "
               << translate("cli.run.runtime_environment_failure",
