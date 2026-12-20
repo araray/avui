@@ -4,6 +4,10 @@
 
 # Configuration reference — `avui.app/v1`
 
+![How a document becomes a frame](../assets/diagrams/document.svg)
+
+[Guide](../guides/usage.md) · [Quick reference](quick-reference.md)
+
 Every declarative key of the AVUI application document, generated
 from the shared schema artifacts (`schemas/avui.app.v1.schema.json`,
 `schemas/avui.profiles.v1.json`, `schemas/avui.lints.v1.json`). Types,

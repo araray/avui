@@ -34,28 +34,50 @@ PY_DOC = "api-python.md"
 CPP_DOC = "api-cpp.md"
 
 
+def _default_text(value: Any) -> str:
+    """Reverse the tagged defaults in generate_python_api_surface._default."""
+    if not isinstance(value, dict):
+        return repr(value)
+    if "tuple" in value or "frozenset" in value:
+        kind, values = next(iter(value.items()))
+        items = ", ".join(_default_text(v) for v in values)
+        literal = f"({items}{',' if len(values) == 1 else ''})"
+        return literal if kind == "tuple" else f"frozenset({literal})"
+    for key in ("enum", "callable", "repr"):
+        if key in value:
+            return str(value[key])
+    raise ValueError(f"unknown API default: {value!r}")
+
+
 def _signature_text(signature: Any) -> str:
     if not isinstance(signature, dict):
         return ""
     parts = []
-    for parameter in signature.get("parameters", []):
-        name = parameter.get("name", "?")
-        annotation = parameter.get("annotation")
-        default = parameter.get("default")
-        rendered = name
-        if annotation:
-            rendered = f"{name}: {annotation}"
-        if default is not None:
-            rendered = f"{rendered} = {json.dumps(default)}"
-        kind = parameter.get("kind", "")
-        if kind == "vararg":
-            rendered = f"*{name}"
-        elif kind == "kwarg":
-            rendered = f"**{name}"
+    parameters = signature.get("parameters", [])
+    keyword_section = False
+    for index, parameter in enumerate(parameters):
+        kind = parameter["kind"]
+        if kind == "keyword-only" and not keyword_section:
+            parts.append("*")
+            keyword_section = True
+        if kind == "var-positional":
+            keyword_section = True
+        prefix = {"var-positional": "*", "var-keyword": "**"}.get(kind, "")
+        rendered = prefix + parameter["name"]
+        if parameter.get("annotation"):
+            rendered += ": " + parameter["annotation"]
+        if "default" in parameter:
+            rendered += " = " + _default_text(parameter["default"])
         parts.append(rendered)
-    returns = signature.get("returns")
-    body = ", ".join(parts)
-    return f" -> {returns}" if returns else f"({body})" if parts else "()"
+        following = parameters[index + 1:index + 2]
+        if kind == "positional-only" and (
+            not following or following[0]["kind"] != "positional-only"
+        ):
+            parts.append("/")
+    result = "(" + ", ".join(parts) + ")"
+    if signature.get("return"):
+        result += " -> " + signature["return"]
+    return result
 
 
 def render_python(manifest: dict[str, Any]) -> str:
@@ -77,6 +99,14 @@ def render_python(manifest: dict[str, Any]) -> str:
         f" {summary.get('internal', 0)} internal."
     )
     lines.append("")
+    lines.extend([
+        "![Application ownership](../assets/diagrams/python.svg)",
+        "",
+        "Call signatures include keyword-only markers and defaults. Source links lead to the defining or re-exporting module. Use the public spelling shown here.",
+        "",
+        "[Embedding guide](../guides/python-package.md) · [Quick reference](quick-reference.md)",
+        "",
+    ])
     modules: dict[str, list[dict[str, Any]]] = {}
     for entry in manifest.get("symbols", []):
         module = entry.get("module", "avui")
@@ -89,7 +119,14 @@ def render_python(manifest: dict[str, Any]) -> str:
             kind = entry.get("kind", "?")
             name = entry.get("name", "?")
             signature = _signature_text(entry.get("signature"))
-            lines.append(f"- `{name}` — {kind} ({classification}){signature}")
+            module_path = Path(*entry["source"].split("."))
+            source = module_path.with_suffix(".py")
+            if not (ROOT / "python" / source).is_file():
+                source = module_path / "__init__.py"
+            lines.append(
+                f"- `{name}{signature}` — {kind} ({classification}) "
+                f"[source](../../python/{source.as_posix()})"
+            )
         lines.append("")
     return "\n".join(lines)
 
@@ -113,6 +150,14 @@ def render_cpp(manifest: dict[str, Any]) -> str:
         f" {stability.get('internal', 0)} internal."
     )
     lines.append("")
+    lines.extend([
+        "![Application ownership](../assets/diagrams/cpp.svg)",
+        "",
+        "Follow the header link for member signatures, lifetime rules and overloads. This index counts namespace declarations. Check the active build options before linking an optional backend.",
+        "",
+        "[Embedding guide](../guides/embedding-cpp.md) · [Quick reference](quick-reference.md)",
+        "",
+    ])
     headers: dict[str, list[dict[str, Any]]] = {}
     for entry in manifest.get("symbols", []):
         header = entry.get("header", "?")
@@ -120,6 +165,9 @@ def render_cpp(manifest: dict[str, Any]) -> str:
     for header in sorted(headers):
         lines.append(f"## `{header}`")
         lines.append("")
+        roots = ("include", "backends/ansi_vt/include", "backends/ncurses/include")
+        folder = next(root for root in roots if (ROOT / "cpp" / root / header).is_file())
+        lines.extend([f"[Open header](../../cpp/{folder}/{header})", ""])
         for entry in sorted(headers[header], key=lambda item: item["name"]):
             classification = entry.get("apiStability", "?")
             kind = entry.get("kind", "?")

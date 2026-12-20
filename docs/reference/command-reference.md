@@ -4,6 +4,10 @@
 
 # Command reference
 
+![From a key to a command](../assets/diagrams/input.svg)
+
+[Guide](../guides/keyboard-input.md) · [Quick reference](quick-reference.md)
+
 The registered semantic command set
 (`avui.registry.builtin_command_registrations()`) and the closed
 `avui.control.operations/v1` operation catalog

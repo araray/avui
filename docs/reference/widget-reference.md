@@ -4,6 +4,10 @@
 
 # Widget reference
 
+![Widget measurement and painting](../assets/diagrams/widget.svg)
+
+[Guide](../guides/concepts.md) · [Quick reference](quick-reference.md)
+
 Every widget type registered in the framework catalog, generated from
 `avui.registry.core_widget_registrations()` and the registered config
 schemas of `avui.widget_schemas` (capability truth: the same metadata

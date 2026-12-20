@@ -28,5 +28,24 @@ def test_reference_files_exist_and_declare_generation() -> None:
         assert "Do not edit by hand" in head
 
 
+def test_python_signature_preserves_the_call_contract() -> None:
+    render = runpy.run_path(str(SCRIPT), run_name="not_main")["_signature_text"]
+    assert render({
+        "parameters": [
+            {"name": "x", "kind": "positional-only", "annotation": "str"},
+            {"name": "target", "kind": "keyword-only", "default": None},
+            {"name": "strict", "kind": "keyword-only", "default": False},
+        ],
+        "return": "bool",
+    }) == "(x: str, /, *, target = None, strict = False) -> bool"
+    assert render({
+        "parameters": [
+            {"name": "children", "kind": "var-positional"},
+            {"name": "keys", "kind": "keyword-only", "default": {"tuple": ["a"]}},
+            {"name": "options", "kind": "var-keyword"},
+        ],
+    }) == "(*children, keys = ('a',), **options)"
+
+
 if __name__ == "__main__":  # pragma: no cover
     sys.exit(0)

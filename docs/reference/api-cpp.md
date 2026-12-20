@@ -4,9 +4,17 @@ Generated from `cpp/api_surface.json` (the classified public-surface
 manifest of the CMake install set). Do not edit by hand; regenerate
 with `scripts/generate_api_references.py`.
 
-2688 namespace-scope declarations across 227 installed headers: 1704 stable, 973 provisional, 11 internal.
+2706 namespace-scope declarations across 229 installed headers: 1709 stable, 986 provisional, 11 internal.
+
+![Application ownership](../assets/diagrams/cpp.svg)
+
+Follow the header link for member signatures, lifetime rules and overloads. This index counts namespace declarations. Check the active build options before linking an optional backend.
+
+[Embedding guide](../guides/embedding-cpp.md) · [Quick reference](quick-reference.md)
 
 ## `avui/ahp/channel.hpp`
+
+[Open header](../../cpp/include/avui/ahp/channel.hpp)
 
 - `avui::ahp::AcceptedAction` — struct (provisional)
 - `avui::ahp::AhpChannelDeclaration` — struct (provisional)
@@ -19,6 +27,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/ahp/client.hpp`
 
+[Open header](../../cpp/include/avui/ahp/client.hpp)
+
 - `avui::Queue` — class (provisional)
 - `avui::ahp::AhpChannelExpectation` — struct (provisional)
 - `avui::ahp::AhpChannelStatus` — struct (provisional)
@@ -30,6 +40,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/ahp/host.hpp`
 
+[Open header](../../cpp/include/avui/ahp/host.hpp)
+
 - `avui::ahp::AhpActionAuditRecord` — struct (provisional)
 - `avui::ahp::AhpHostCore` — class (provisional)
 - `avui::ahp::AhpHostOptions` — struct (provisional)
@@ -38,6 +50,8 @@ with `scripts/generate_api_references.py`.
 - `avui::ahp::AhpPeerView` — struct (provisional)
 
 ## `avui/ahp/reducer.hpp`
+
+[Open header](../../cpp/include/avui/ahp/reducer.hpp)
 
 - `avui::ahp::ActionOrigin` — struct (provisional)
 - `avui::ahp::ChannelAction` — struct (provisional)
@@ -55,6 +69,8 @@ with `scripts/generate_api_references.py`.
 - `avui::ahp::validate_channel_uri` — function (provisional)
 
 ## `avui/ahp/transport.hpp`
+
+[Open header](../../cpp/include/avui/ahp/transport.hpp)
 
 - `avui::ahp::AhpByteStream` — class (provisional)
 - `avui::ahp::AhpClientCredentials` — class (provisional)
@@ -90,6 +106,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/ahp/version.hpp`
 
+[Open header](../../cpp/include/avui/ahp/version.hpp)
+
 - `avui::ahp::AhpError` — class (provisional)
 - `avui::ahp::SemanticVersion` — struct (provisional)
 - `avui::ahp::VersionRange` — struct (provisional)
@@ -97,6 +115,8 @@ with `scripts/generate_api_references.py`.
 - `avui::ahp::negotiate_version` — function (provisional)
 
 ## `avui/backend/ansi_vt.hpp`
+
+[Open header](../../cpp/backends/ansi_vt/include/avui/backend/ansi_vt.hpp)
 
 - `avui::backend::ansi_vt::AnsiVtBackend` — class (stable)
 - `avui::backend::ansi_vt::BackendAvailability` — struct (stable)
@@ -109,17 +129,31 @@ with `scripts/generate_api_references.py`.
 - `avui::backend::ansi_vt::kKittyFlagReportAllKeys` — value (stable)
 - `avui::backend::ansi_vt::make_native_terminal_backend` — function (stable)
 
+## `avui/backend/ansi_vt/memory_transport.hpp`
+
+[Open header](../../cpp/backends/ansi_vt/include/avui/backend/ansi_vt/memory_transport.hpp)
+
+- `avui::backend::ansi_vt::MemoryTransport` — class (provisional)
+- `avui::backend::ansi_vt::MemoryTransportConfig` — struct (provisional)
+- `avui::backend::ansi_vt::make_memory_transport` — function (provisional)
+- `avui::backend::ansi_vt::sane_memory_terminfo_hints` — function (provisional)
+
 ## `avui/backend/ansi_vt/transport.hpp`
+
+[Open header](../../cpp/backends/ansi_vt/include/avui/backend/ansi_vt/transport.hpp)
 
 - `avui::backend::ansi_vt::ReadResult` — struct (stable)
 - `avui::backend::ansi_vt::ReadStatus` — enum (stable)
 - `avui::backend::ansi_vt::TerminalControl` — enum (stable)
 - `avui::backend::ansi_vt::TerminalSuspension` — enum (stable)
 - `avui::backend::ansi_vt::TerminalTransport` — class (stable)
+- `avui::backend::ansi_vt::make_memory_transport` — function (provisional)
 - `avui::backend::ansi_vt::make_native_terminal_transport` — function (stable)
 - `avui::backend::ansi_vt::make_posix_terminal_transport` — function (stable)
 
 ## `avui/backend/backend.hpp`
+
+[Open header](../../cpp/include/avui/backend/backend.hpp)
 
 - `avui::backend::Backend` — class (stable)
 - `avui::backend::BackendError` — class (stable)
@@ -129,6 +163,8 @@ with `scripts/generate_api_references.py`.
 - `avui::backend::operator==` — function (stable)
 
 ## `avui/backend/capabilities.hpp`
+
+[Open header](../../cpp/include/avui/backend/capabilities.hpp)
 
 - `avui::backend::ActiveProbeResults` — struct (stable)
 - `avui::backend::AmbiguousWidth` — enum (stable)
@@ -148,9 +184,13 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/backend/headless.hpp`
 
+[Open header](../../cpp/include/avui/backend/headless.hpp)
+
 - `avui::backend::HeadlessBackend` — class (stable)
 
 ## `avui/backend/ncurses.hpp`
+
+[Open header](../../cpp/backends/ncurses/include/avui/backend/ncurses.hpp)
 
 - `avui::backend::ncurses::AvailabilityInfo` — struct (provisional)
 - `avui::backend::ncurses::NcursesBackend` — class (provisional)
@@ -159,6 +199,8 @@ with `scripts/generate_api_references.py`.
 - `avui::backend::ncurses::ncurses_backend_compiled` — function (provisional)
 
 ## `avui/backend/windows_conpty.hpp`
+
+[Open header](../../cpp/backends/ansi_vt/include/avui/backend/windows_conpty.hpp)
 
 - `avui::backend::ansi_vt::HostedTerminalError` — class (stable)
 - `avui::backend::ansi_vt::HostedTerminalErrorKind` — enum (stable)
@@ -170,6 +212,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/cli/migrate_command.hpp`
 
+[Open header](../../cpp/include/avui/cli/migrate_command.hpp)
+
 - `avui::cli::ConfigMigrateCommandOptions` — struct (stable)
 - `avui::cli::ConfigMigrateCommandParse` — struct (stable)
 - `avui::cli::ConfigMigrateCommandReport` — struct (stable)
@@ -179,10 +223,13 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/cli/recording_adapter.hpp`
 
+[Open header](../../cpp/include/avui/cli/recording_adapter.hpp)
+
 - `avui::cli::recording::RecordInvocation` — struct (stable)
 - `avui::cli::recording::RecordingRunner` — alias (stable)
 - `avui::cli::recording::ScrubHooks` — struct (stable)
 - `avui::cli::recording::clear_recording_runner` — function (stable)
+- `avui::cli::recording::headless_recording_runner` — function (provisional)
 - `avui::cli::recording::install_recording_runner` — function (stable)
 - `avui::cli::recording::kExitContentFailure` — value (stable)
 - `avui::cli::recording::kExitSuccess` — value (stable)
@@ -193,6 +240,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/cli/reload_command.hpp`
 
+[Open header](../../cpp/include/avui/cli/reload_command.hpp)
+
 - `avui::cli::ConfigReloadCommandOptions` — struct (stable)
 - `avui::cli::ConfigReloadCommandParse` — struct (stable)
 - `avui::cli::ConfigReloadCommandReport` — struct (stable)
@@ -202,7 +251,19 @@ with `scripts/generate_api_references.py`.
 - `avui::cli::parse_config_reload_command` — function (stable)
 - `avui::cli::run_config_reload_command` — function (stable)
 
+## `avui/cli/run_overrides.hpp`
+
+[Open header](../../cpp/include/avui/cli/run_overrides.hpp)
+
+- `avui::cli::ThemeOverrideError` — class (stable)
+- `avui::cli::apply_persistence` — function (stable)
+- `avui::cli::apply_theme_override` — function (stable)
+- `avui::cli::effective_run_profile` — function (stable)
+- `avui::cli::trusted_capabilities` — function (stable)
+
 ## `avui/commands/commands.hpp`
+
+[Open header](../../cpp/include/avui/commands/commands.hpp)
 
 - `avui::commands::AgentInvocationPlan` — struct (stable)
 - `avui::commands::ArgField` — struct (stable)
@@ -228,6 +289,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/commands/keymap.hpp`
 
+[Open header](../../cpp/include/avui/commands/keymap.hpp)
+
 - `avui::commands::ContextPredicate` — alias (stable)
 - `avui::commands::KeyBinding` — struct (stable)
 - `avui::commands::KeyContext` — struct (stable)
@@ -238,12 +301,16 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/config/binding_runtime.hpp`
 
+[Open header](../../cpp/include/avui/config/binding_runtime.hpp)
+
 - `avui::config::BindingConstructionError` — class (stable)
 - `avui::config::RuntimeBindingGraph` — class (stable)
 - `avui::config::instantiate_binding_graph` — function (stable)
 - `avui::data::ProviderManager` — class (stable)
 
 ## `avui/config/command_runtime.hpp`
+
+[Open header](../../cpp/include/avui/config/command_runtime.hpp)
 
 - `avui::config::CommandConstructionError` — class (stable)
 - `avui::config::RuntimeCommandGraph` — class (stable)
@@ -252,11 +319,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/config/composition.hpp`
 
+[Open header](../../cpp/include/avui/config/composition.hpp)
+
 - `avui::config::CompositionOptions` — struct (stable)
 - `avui::config::interpolate_app` — function (stable)
 - `avui::config::load_composed_app` — function (stable)
 
 ## `avui/config/migration.hpp`
+
+[Open header](../../cpp/include/avui/config/migration.hpp)
 
 - `avui::config::ConfigMigrationError` — class (stable)
 - `avui::config::LegacyDialect` — enum (stable)
@@ -278,11 +349,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/config/model_runtime.hpp`
 
+[Open header](../../cpp/include/avui/config/model_runtime.hpp)
+
 - `avui::config::ModelConstructionError` — class (stable)
 - `avui::config::RuntimeModelGraph` — class (stable)
 - `avui::config::instantiate_model_graph` — function (stable)
 
 ## `avui/config/persistence_runtime.hpp`
+
+[Open header](../../cpp/include/avui/config/persistence_runtime.hpp)
 
 - `avui::WidgetRegistry` — class (stable)
 - `avui::config::AgentSessionRestore` — struct (stable)
@@ -297,6 +372,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/config/provider_runtime.hpp`
 
+[Open header](../../cpp/include/avui/config/provider_runtime.hpp)
+
 - `avui::config::ProviderConstructionError` — class (stable)
 - `avui::config::RuntimeProviderGraph` — class (stable)
 - `avui::config::RuntimeProviderServices` — struct (stable)
@@ -305,6 +382,8 @@ with `scripts/generate_api_references.py`.
 - `avui::tags::TypeRegistry` — class (stable)
 
 ## `avui/config/reload.hpp`
+
+[Open header](../../cpp/include/avui/config/reload.hpp)
 
 - `avui::config::RawReloadChange` — struct (stable)
 - `avui::config::ReloadAllowance` — struct (stable)
@@ -332,11 +411,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/config/reload_control_binding.hpp`
 
+[Open header](../../cpp/include/avui/config/reload_control_binding.hpp)
+
 - `avui::config::make_control_reload_executor` — function (stable)
 - `avui::config::make_control_reload_previewer` — function (stable)
 - `avui::config::revalidate_reload_document` — function (stable)
 
 ## `avui/config/repl_adapter_plugins.hpp`
+
+[Open header](../../cpp/include/avui/config/repl_adapter_plugins.hpp)
 
 - `avui::config::NativeReplAdapterPluginEntrypoint` — alias (stable)
 - `avui::config::ReplAdapterDescriptor` — struct (stable)
@@ -372,6 +455,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/config/runtime.hpp`
 
+[Open header](../../cpp/include/avui/config/runtime.hpp)
+
 - `avui::config::RuntimeConstructionError` — class (stable)
 - `avui::config::RuntimeView` — struct (stable)
 - `avui::config::RuntimeWidgetForest` — class (stable)
@@ -380,6 +465,8 @@ with `scripts/generate_api_references.py`.
 - `avui::data::ModelRegistry` — class (stable)
 
 ## `avui/config/runtime_host.hpp`
+
+[Open header](../../cpp/include/avui/config/runtime_host.hpp)
 
 - `avui::WidgetRegistry` — class (stable)
 - `avui::WidgetTree` — class (stable)
@@ -417,6 +504,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/config/schema.hpp`
 
+[Open header](../../cpp/include/avui/config/schema.hpp)
+
 - `avui::config::StructuralValidationOptions` — struct (stable)
 - `avui::config::app_schema_document` — function (stable)
 - `avui::config::app_schema_json` — function (stable)
@@ -429,6 +518,8 @@ with `scripts/generate_api_references.py`.
 - `avui::config::validate_schema_fragment` — function (stable)
 
 ## `avui/config/source.hpp`
+
+[Open header](../../cpp/include/avui/config/source.hpp)
 
 - `avui::config::Diagnostic` — struct (stable)
 - `avui::config::DiagnosticSeverity` — enum (stable)
@@ -445,6 +536,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/config/theme_runtime.hpp`
 
+[Open header](../../cpp/include/avui/config/theme_runtime.hpp)
+
 - `avui::config::ThemeFileWatcher` — class (stable)
 - `avui::config::ThemeLoadOptions` — struct (stable)
 - `avui::config::ThemeLoadResult` — struct (stable)
@@ -453,11 +546,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/config/transform_runtime.hpp`
 
+[Open header](../../cpp/include/avui/config/transform_runtime.hpp)
+
 - `avui::config::RuntimeTransformGraph` — class (stable)
 - `avui::config::TransformConstructionError` — class (stable)
 - `avui::config::instantiate_transform_graph` — function (stable)
 
 ## `avui/config/validation.hpp`
+
+[Open header](../../cpp/include/avui/config/validation.hpp)
 
 - `avui::WidgetRegistry` — class (stable)
 - `avui::config::ConstructionPlan` — struct (stable)
@@ -487,6 +584,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/adapter_host.hpp`
 
+[Open header](../../cpp/include/avui/control/adapter_host.hpp)
+
 - `avui::Queue` — class (provisional)
 - `avui::Scheduler` — class (provisional)
 - `avui::control::AdapterDescriptor` — struct (provisional)
@@ -508,6 +607,8 @@ with `scripts/generate_api_references.py`.
 - `avui::control::kMaximumAdapterLifecycleRecords` — value (provisional)
 
 ## `avui/control/approval.hpp`
+
+[Open header](../../cpp/include/avui/control/approval.hpp)
 
 - `avui::control::ApprovalError` — class (stable)
 - `avui::control::ApprovalOrigin` — struct (stable)
@@ -532,6 +633,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/audit.hpp`
 
+[Open header](../../cpp/include/avui/control/audit.hpp)
+
 - `avui::control::AuditCapabilityCheck` — struct (stable)
 - `avui::control::AuditClientIdentity` — struct (stable)
 - `avui::control::AuditCorrelation` — struct (stable)
@@ -549,6 +652,8 @@ with `scripts/generate_api_references.py`.
 - `avui::control::kMinimumMaximumAuditBytes` — value (stable)
 
 ## `avui/control/capability_profile.hpp`
+
+[Open header](../../cpp/include/avui/control/capability_profile.hpp)
 
 - `avui::control::AhpCapabilities` — struct (stable)
 - `avui::control::CapabilityDeviation` — struct (stable)
@@ -572,6 +677,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/dispatcher.hpp`
 
+[Open header](../../cpp/include/avui/control/dispatcher.hpp)
+
 - `avui::Queue` — class (stable)
 - `avui::Scheduler` — class (stable)
 - `avui::control::ApprovalRegistry` — class (stable)
@@ -586,6 +693,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/envelope.hpp`
 
+[Open header](../../cpp/include/avui/control/envelope.hpp)
+
 - `avui::control::ControlEnvelope` — struct (stable)
 - `avui::control::ControlEnvelopeError` — class (stable)
 - `avui::control::ControlErrorCode` — enum (stable)
@@ -594,6 +703,8 @@ with `scripts/generate_api_references.py`.
 - `avui::control::to_string` — function (stable)
 
 ## `avui/control/inspector.hpp`
+
+[Open header](../../cpp/include/avui/control/inspector.hpp)
 
 - `avui::Application` — class (provisional)
 - `avui::Widget` — class (provisional)
@@ -649,6 +760,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/operation_catalog.hpp`
 
+[Open header](../../cpp/include/avui/control/operation_catalog.hpp)
+
 - `avui::control::CancellationMode` — enum (stable)
 - `avui::control::CapabilityMode` — enum (stable)
 - `avui::control::OperationCatalog` — class (stable)
@@ -662,6 +775,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/policy.hpp`
 
+[Open header](../../cpp/include/avui/control/policy.hpp)
+
 - `avui::control::ApprovalTimeoutRule` — struct (stable)
 - `avui::control::ApprovalTimeoutRules` — alias (stable)
 - `avui::control::CapabilityPolicyDecision` — struct (stable)
@@ -671,6 +786,8 @@ with `scripts/generate_api_references.py`.
 - `avui::control::to_string` — function (stable)
 
 ## `avui/control/recording.hpp`
+
+[Open header](../../cpp/include/avui/control/recording.hpp)
 
 - `avui::control::AhpRecordEntry` — struct (provisional)
 - `avui::control::ApprovalRecordEntry` — struct (provisional)
@@ -696,6 +813,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/reload_client.hpp`
 
+[Open header](../../cpp/include/avui/control/reload_client.hpp)
+
 - `avui::control::ConfigReloadClientOptions` — struct (stable)
 - `avui::control::ConfigReloadClientRequest` — struct (stable)
 - `avui::control::ConfigReloadClientResult` — struct (stable)
@@ -709,6 +828,8 @@ with `scripts/generate_api_references.py`.
 - `avui::control::validate_config_reload_result` — function (stable)
 
 ## `avui/control/reload_operation.hpp`
+
+[Open header](../../cpp/include/avui/control/reload_operation.hpp)
 
 - `avui::Queue` — class (stable)
 - `avui::Scheduler` — class (stable)
@@ -749,6 +870,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/remembered_policy.hpp`
 
+[Open header](../../cpp/include/avui/control/remembered_policy.hpp)
+
 - `avui::control::RememberedPolicyDecision` — struct (stable)
 - `avui::control::RememberedPolicyError` — class (stable)
 - `avui::control::RememberedPolicyOptions` — struct (stable)
@@ -760,6 +883,8 @@ with `scripts/generate_api_references.py`.
 - `avui::control::remembered_policy_grant_from_string` — function (stable)
 
 ## `avui/control/runtime_objects.hpp`
+
+[Open header](../../cpp/include/avui/control/runtime_objects.hpp)
 
 - `avui::Application` — class (stable)
 - `avui::WidgetTree` — class (stable)
@@ -794,6 +919,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/session.hpp`
 
+[Open header](../../cpp/include/avui/control/session.hpp)
+
 - `avui::control::ApprovalRegistry` — class (stable)
 - `avui::control::AuditLog` — class (stable)
 - `avui::control::AuthorizationResult` — enum (stable)
@@ -818,6 +945,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/control/snapshot_service.hpp`
 
+[Open header](../../cpp/include/avui/control/snapshot_service.hpp)
+
 - `avui::Queue` — class (stable)
 - `avui::ThreadExecutor` — class (stable)
 - `avui::control::SnapshotControlHooks` — struct (stable)
@@ -830,6 +959,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/core/address.hpp`
 
+[Open header](../../cpp/include/avui/core/address.hpp)
+
 - `avui::Address` — struct (stable)
 - `avui::AddressError` — class (stable)
 - `avui::canonicalize` — function (stable)
@@ -840,6 +971,8 @@ with `scripts/generate_api_references.py`.
 - `avui::validate` — function (stable)
 
 ## `avui/core/error.hpp`
+
+[Open header](../../cpp/include/avui/core/error.hpp)
 
 - `avui::Error` — class (stable)
 - `avui::ErrorCategory` — enum (stable)
@@ -855,6 +988,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/core/geometry.hpp`
 
+[Open header](../../cpp/include/avui/core/geometry.hpp)
+
 - `avui::Point` — struct (stable)
 - `avui::Rect` — struct (stable)
 - `avui::Size` — struct (stable)
@@ -862,6 +997,8 @@ with `scripts/generate_api_references.py`.
 - `avui::operator==` — function (stable)
 
 ## `avui/core/persistence.hpp`
+
+[Open header](../../cpp/include/avui/core/persistence.hpp)
 
 - `avui::PersistenceField` — struct (stable)
 - `avui::Sensitivity` — enum (stable)
@@ -871,6 +1008,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/core/state.hpp`
 
+[Open header](../../cpp/include/avui/core/state.hpp)
+
 - `avui::Availability` — enum (stable)
 - `avui::Enablement` — enum (stable)
 - `avui::Focus` — enum (stable)
@@ -879,6 +1018,8 @@ with `scripts/generate_api_references.py`.
 - `avui::to_string` — function (stable)
 
 ## `avui/data/backpressure.hpp`
+
+[Open header](../../cpp/include/avui/data/backpressure.hpp)
 
 - `avui::data::BindingOverflow` — enum (stable)
 - `avui::data::BindingPush` — enum (stable)
@@ -890,6 +1031,8 @@ with `scripts/generate_api_references.py`.
 - `avui::data::update_mode_from_string` — function (stable)
 
 ## `avui/data/binding.hpp`
+
+[Open header](../../cpp/include/avui/data/binding.hpp)
 
 - `avui::Application` — class (stable)
 - `avui::DataWidget` — class (stable)
@@ -930,6 +1073,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/data/buffers.hpp`
 
+[Open header](../../cpp/include/avui/data/buffers.hpp)
+
 - `avui::data::BufferedRecord` — struct (stable)
 - `avui::data::EvictionPolicy` — enum (stable)
 - `avui::data::IngestResult` — enum (stable)
@@ -940,6 +1085,8 @@ with `scripts/generate_api_references.py`.
 - `avui::data::to_string` — function (stable)
 
 ## `avui/data/command.hpp`
+
+[Open header](../../cpp/include/avui/data/command.hpp)
 
 - `avui::data::CommandProvider` — class (stable)
 - `avui::data::CommandSpec` — struct (stable)
@@ -956,6 +1103,8 @@ with `scripts/generate_api_references.py`.
 - `avui::data::to_string` — function (stable)
 
 ## `avui/data/exec.hpp`
+
+[Open header](../../cpp/include/avui/data/exec.hpp)
 
 - `avui::data::ExecOutcome` — enum (stable)
 - `avui::data::ExecResult` — struct (stable)
@@ -974,12 +1123,16 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/data/freshness.hpp`
 
+[Open header](../../cpp/include/avui/data/freshness.hpp)
+
 - `avui::data::FreshnessAttachment` — class (stable)
 - `avui::data::FreshnessEvaluation` — struct (stable)
 - `avui::data::evaluate_freshness` — function (stable)
 - `avui::data::presentation_for_evaluation` — function (stable)
 
 ## `avui/data/manager.hpp`
+
+[Open header](../../cpp/include/avui/data/manager.hpp)
 
 - `avui::data::ProviderManager` — class (stable)
 - `avui::data::ProviderManagerCounters` — struct (stable)
@@ -990,6 +1143,8 @@ with `scripts/generate_api_references.py`.
 - `avui::data::kProviderStateFanoutCapacity` — value (stable)
 
 ## `avui/data/models.hpp`
+
+[Open header](../../cpp/include/avui/data/models.hpp)
 
 - `avui::Application` — class (stable)
 - `avui::Queue` — class (stable)
@@ -1024,6 +1179,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/data/parsers.hpp`
 
+[Open header](../../cpp/include/avui/data/parsers.hpp)
+
 - `avui::data::IncrementalParserSanitizer` — class (stable)
 - `avui::data::ParseOutcome` — struct (stable)
 - `avui::data::ParserError` — class (stable)
@@ -1042,6 +1199,8 @@ with `scripts/generate_api_references.py`.
 - `avui::data::sanitize_for_parsing` — function (stable)
 
 ## `avui/data/provider.hpp`
+
+[Open header](../../cpp/include/avui/data/provider.hpp)
 
 - `avui::data::BackoffKind` — enum (stable)
 - `avui::data::CoalesceMode` — enum (stable)
@@ -1079,6 +1238,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/data/providers.hpp`
 
+[Open header](../../cpp/include/avui/data/providers.hpp)
+
 - `avui::data::CallableProvider` — class (stable)
 - `avui::data::CallableProviderCounters` — struct (stable)
 - `avui::data::ChannelProvider` — class (stable)
@@ -1099,15 +1260,21 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/data/redaction.hpp`
 
+[Open header](../../cpp/include/avui/data/redaction.hpp)
+
 - `avui::data::ExplicitValueStreamRedactor` — class (stable)
 - `avui::data::RedactionPolicy` — struct (stable)
 - `avui::data::Redactor` — class (stable)
 
 ## `avui/data/regex_lite.hpp`
 
+[Open header](../../cpp/include/avui/data/regex_lite.hpp)
+
 - `avui::data::BudgetRegex` — class (stable)
 
 ## `avui/data/registry.hpp`
+
+[Open header](../../cpp/include/avui/data/registry.hpp)
 
 - `avui::data::ProviderFactoryServices` — struct (stable)
 - `avui::data::ProviderRegistration` — struct (stable)
@@ -1119,6 +1286,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/data/sample.hpp`
 
+[Open header](../../cpp/include/avui/data/sample.hpp)
+
 - `avui::data::Sample` — struct (stable)
 - `avui::data::SampleError` — class (stable)
 - `avui::data::SampleQuality` — enum (stable)
@@ -1126,6 +1295,8 @@ with `scripts/generate_api_references.py`.
 - `avui::data::to_string` — function (stable)
 
 ## `avui/data/streaming.hpp`
+
+[Open header](../../cpp/include/avui/data/streaming.hpp)
 
 - `avui::data::EventStreamAdapter` — class (stable)
 - `avui::data::LatePolicy` — enum (stable)
@@ -1137,6 +1308,8 @@ with `scripts/generate_api_references.py`.
 - `avui::data::make_gap_marker` — function (stable)
 
 ## `avui/data/transforms.hpp`
+
+[Open header](../../cpp/include/avui/data/transforms.hpp)
 
 - `avui::data::TransformCompileError` — struct (stable)
 - `avui::data::TransformError` — class (stable)
@@ -1152,9 +1325,13 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/events/channels.hpp`
 
+[Open header](../../cpp/include/avui/events/channels.hpp)
+
 - `avui::events::ChannelHub` — class (stable)
 
 ## `avui/events/node.hpp`
+
+[Open header](../../cpp/include/avui/events/node.hpp)
 
 - `avui::events::HitResult` — struct (stable)
 - `avui::events::Node` — class (stable)
@@ -1168,10 +1345,14 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/events/router.hpp`
 
+[Open header](../../cpp/include/avui/events/router.hpp)
+
 - `avui::events::EventContext` — class (stable)
 - `avui::events::Router` — class (stable)
 
 ## `avui/focus/focus_manager.hpp`
+
+[Open header](../../cpp/include/avui/focus/focus_manager.hpp)
 
 - `avui::focus::Direction` — enum (stable)
 - `avui::focus::FocusManager` — class (stable)
@@ -1182,6 +1363,8 @@ with `scripts/generate_api_references.py`.
 - `avui::focus::to_string` — function (stable)
 
 ## `avui/host/client.hpp`
+
+[Open header](../../cpp/include/avui/host/client.hpp)
 
 - `avui::host::HostClient` — class (provisional)
 - `avui::host::HostClientConfig` — struct (provisional)
@@ -1196,6 +1379,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/host/process.hpp`
 
+[Open header](../../cpp/include/avui/host/process.hpp)
+
 - `avui::host::HostChannelMode` — enum (provisional)
 - `avui::host::HostProcessConfig` — struct (provisional)
 - `avui::host::HostProcessError` — class (provisional)
@@ -1208,6 +1393,8 @@ with `scripts/generate_api_references.py`.
 - `avui::host::make_posix_host_spawner` — function (provisional)
 
 ## `avui/host/protocol.hpp`
+
+[Open header](../../cpp/include/avui/host/protocol.hpp)
 
 - `avui::host::HostOperationError` — struct (provisional)
 - `avui::host::HostOperationResult` — struct (provisional)
@@ -1228,6 +1415,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/host/server.hpp`
 
+[Open header](../../cpp/include/avui/host/server.hpp)
+
 - `avui::host::HostServer` — class (provisional)
 - `avui::host::HostServerCallbacks` — struct (provisional)
 - `avui::host::HostServerChannel` — class (provisional)
@@ -1239,6 +1428,8 @@ with `scripts/generate_api_references.py`.
 - `avui::host::to_string` — function (provisional)
 
 ## `avui/i18n/catalog.hpp`
+
+[Open header](../../cpp/include/avui/i18n/catalog.hpp)
 
 - `avui::i18n::Catalog` — class (provisional)
 - `avui::i18n::CatalogChain` — class (provisional)
@@ -1254,6 +1445,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/i18n/format.hpp`
 
+[Open header](../../cpp/include/avui/i18n/format.hpp)
+
 - `avui::i18n::Argument` — struct (provisional)
 - `avui::i18n::FormatDiagnostic` — struct (provisional)
 - `avui::i18n::FormatOptions` — struct (provisional)
@@ -1264,17 +1457,25 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/i18n/formatting.hpp`
 
+[Open header](../../cpp/include/avui/i18n/formatting.hpp)
+
 - `avui::i18n::AsciiLocalization` — class (provisional)
 - `avui::i18n::LocalizationService` — class (provisional)
 - `avui::i18n::PluralCategory` — enum (provisional)
+- `avui::i18n::ascii_fold` — function (provisional)
+- `avui::i18n::ascii_number` — function (provisional)
 - `avui::i18n::plural_category_from_name` — function (provisional)
 - `avui::i18n::plural_category_name` — function (provisional)
 
 ## `avui/i18n/locale.hpp`
 
+[Open header](../../cpp/include/avui/i18n/locale.hpp)
+
 - `avui::i18n::Locale` — class (provisional)
 
 ## `avui/input/completion.hpp`
+
+[Open header](../../cpp/include/avui/input/completion.hpp)
 
 - `avui::input::CompletionCandidate` — struct (stable)
 - `avui::input::CompletionOutcome` — struct (stable)
@@ -1299,6 +1500,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/input/keys.hpp`
 
+[Open header](../../cpp/include/avui/input/keys.hpp)
+
 - `avui::input::KeyChord` — struct (stable)
 - `avui::input::KeyError` — class (stable)
 - `avui::input::is_known_key_base` — function (stable)
@@ -1309,11 +1512,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/input/normalizer.hpp`
 
+[Open header](../../cpp/include/avui/input/normalizer.hpp)
+
 - `avui::input::InputNormalizer` — class (stable)
 - `avui::input::NormalizeResult` — struct (stable)
 - `avui::input::NormalizerConfig` — struct (stable)
 
 ## `avui/layout/box.hpp`
+
+[Open header](../../cpp/include/avui/layout/box.hpp)
 
 - `avui::layout::BoxModel` — struct (stable)
 - `avui::layout::BoxRects` — struct (stable)
@@ -1326,6 +1533,8 @@ with `scripts/generate_api_references.py`.
 - `avui::layout::resolve_box` — function (stable)
 
 ## `avui/layout/containers.hpp`
+
+[Open header](../../cpp/include/avui/layout/containers.hpp)
 
 - `avui::layout::DockEdge` — enum (provisional)
 - `avui::layout::DockLayout` — struct (provisional)
@@ -1350,12 +1559,16 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/layout/distribute.hpp`
 
+[Open header](../../cpp/include/avui/layout/distribute.hpp)
+
 - `avui::layout::Distribution` — struct (stable)
 - `avui::layout::Track` — struct (stable)
 - `avui::layout::distribute` — function (stable)
 - `avui::layout::kFillWeight` — value (stable)
 
 ## `avui/layout/engine.hpp`
+
+[Open header](../../cpp/include/avui/layout/engine.hpp)
 
 - `avui::layout::LayoutEngine` — class (stable)
 - `avui::layout::LayoutResult` — struct (stable)
@@ -1366,6 +1579,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/layout/fallback.hpp`
 
+[Open header](../../cpp/include/avui/layout/fallback.hpp)
+
 - `avui::layout::below_min_size` — function (stable)
 - `avui::layout::centered_message_rect` — function (stable)
 - `avui::layout::kDefaultMinSize` — value (stable)
@@ -1373,11 +1588,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/layout/inspect.hpp`
 
+[Open header](../../cpp/include/avui/layout/inspect.hpp)
+
 - `avui::layout::LayoutRecord` — struct (stable)
 - `avui::layout::LayoutRecorder` — class (stable)
 - `avui::layout::to_json` — function (stable)
 
 ## `avui/layout/node.hpp`
+
+[Open header](../../cpp/include/avui/layout/node.hpp)
 
 - `avui::layout::Axis` — enum (stable)
 - `avui::layout::InvalidationCause` — enum (stable)
@@ -1391,6 +1610,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/layout/overflow.hpp`
 
+[Open header](../../cpp/include/avui/layout/overflow.hpp)
+
 - `avui::layout::EllipsisPlacement` — enum (stable)
 - `avui::layout::OverflowDecision` — struct (stable)
 - `avui::layout::OverflowPolicy` — enum (stable)
@@ -1401,6 +1622,8 @@ with `scripts/generate_api_references.py`.
 - `avui::layout::to_string` — function (stable)
 
 ## `avui/layout/units.hpp`
+
+[Open header](../../cpp/include/avui/layout/units.hpp)
 
 - `avui::layout::Bound` — struct (stable)
 - `avui::layout::Length` — struct (stable)
@@ -1420,6 +1643,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/mcp/client.hpp`
 
+[Open header](../../cpp/include/avui/mcp/client.hpp)
+
 - `avui::mcp::ImportedPrompt` — struct (provisional)
 - `avui::mcp::ImportedResource` — struct (provisional)
 - `avui::mcp::ImportedTool` — struct (provisional)
@@ -1434,6 +1659,8 @@ with `scripts/generate_api_references.py`.
 - `avui::mcp::kImportRiskCatalog` — value (provisional)
 
 ## `avui/mcp/projection.hpp`
+
+[Open header](../../cpp/include/avui/mcp/projection.hpp)
 
 - `avui::mcp::CommandToolField` — struct (provisional)
 - `avui::mcp::CommandToolSource` — struct (provisional)
@@ -1463,6 +1690,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/mcp/protocol.hpp`
 
+[Open header](../../cpp/include/avui/mcp/protocol.hpp)
+
 - `avui::mcp::McpLimits` — struct (provisional)
 - `avui::mcp::McpProtocolError` — class (provisional)
 - `avui::mcp::control_error_data` — function (provisional)
@@ -1490,6 +1719,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/mcp/server.hpp`
 
+[Open header](../../cpp/include/avui/mcp/server.hpp)
+
 - `avui::mcp::CancelRequest` — alias (provisional)
 - `avui::mcp::CommandSourceProvider` — alias (provisional)
 - `avui::mcp::GrantIssuer` — alias (provisional)
@@ -1502,6 +1733,8 @@ with `scripts/generate_api_references.py`.
 - `avui::mcp::RejectSession` — alias (provisional)
 
 ## `avui/mcp/transport.hpp`
+
+[Open header](../../cpp/include/avui/mcp/transport.hpp)
 
 - `avui::mcp::ClientCredentialProvider` — class (provisional)
 - `avui::mcp::HttpRequestHead` — struct (provisional)
@@ -1531,6 +1764,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/messages.hpp`
 
+[Open header](../../cpp/include/avui/messages.hpp)
+
 - `avui::messages::default_catalog_path` — function (stable)
 - `avui::messages::english_catalog` — function (stable)
 - `avui::messages::english_chain` — function (stable)
@@ -1540,6 +1775,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/observability/exporters.hpp`
 
+[Open header](../../cpp/include/avui/observability/exporters.hpp)
+
 - `avui::observability::attach_audit_sink` — function (stable)
 - `avui::observability::kJsonlAuditExporterName` — value (stable)
 - `avui::observability::kMaxExportPathBytes` — value (stable)
@@ -1548,12 +1785,16 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/observability/fields.hpp`
 
+[Open header](../../cpp/include/avui/observability/fields.hpp)
+
 - `avui::observability::ObservabilityError` — class (stable)
 - `avui::observability::prepare_log_fields` — function (stable)
 - `avui::observability::sanitize_single_line` — function (stable)
 - `avui::observability::truncate_utf8` — function (stable)
 
 ## `avui/observability/frame_stats.hpp`
+
+[Open header](../../cpp/include/avui/observability/frame_stats.hpp)
 
 - `avui::observability::FrameRecord` — struct (stable)
 - `avui::observability::FrameStatsWindow` — class (stable)
@@ -1563,6 +1804,8 @@ with `scripts/generate_api_references.py`.
 - `avui::observability::prepare_frame_durations` — function (stable)
 
 ## `avui/observability/logs.hpp`
+
+[Open header](../../cpp/include/avui/observability/logs.hpp)
 
 - `avui::observability::LogCategory` — enum (stable)
 - `avui::observability::LogLevel` — enum (stable)
@@ -1586,6 +1829,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/observability/metrics.hpp`
 
+[Open header](../../cpp/include/avui/observability/metrics.hpp)
+
 - `avui::Clock` — class (stable)
 - `avui::observability::MetricDescriptor` — struct (stable)
 - `avui::observability::MetricKind` — enum (stable)
@@ -1605,10 +1850,14 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/observability/model_metrics.hpp`
 
+[Open header](../../cpp/include/avui/observability/model_metrics.hpp)
+
 - `avui::observability::ModelMetricsAdapter` — class (stable)
 - `avui::observability::kMaxTrackedModels` — value (stable)
 
 ## `avui/observability/overlay.hpp`
+
+[Open header](../../cpp/include/avui/observability/overlay.hpp)
 
 - `avui::Clock` — class (provisional)
 - `avui::observability::OverlayFocusEntry` — struct (provisional)
@@ -1640,12 +1889,16 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/observability/overlay_render.hpp`
 
+[Open header](../../cpp/include/avui/observability/overlay_render.hpp)
+
 - `avui::observability::OverlayConfig` — struct (provisional)
 - `avui::observability::OverlayPresentation` — enum (provisional)
 - `avui::observability::apply_overlays` — function (provisional)
 - `avui::observability::overlay_presentation_for` — function (provisional)
 
 ## `avui/observability/session.hpp`
+
+[Open header](../../cpp/include/avui/observability/session.hpp)
 
 - `avui::Clock` — class (stable)
 - `avui::observability::LogSink` — class (stable)
@@ -1655,6 +1908,8 @@ with `scripts/generate_api_references.py`.
 - `avui::observability::kObservabilitySchema` — value (stable)
 
 ## `avui/observability/telemetry.hpp`
+
+[Open header](../../cpp/include/avui/observability/telemetry.hpp)
 
 - `avui::observability::TagTelemetryEngine` — class (stable)
 - `avui::observability::TelemetryQuery` — struct (stable)
@@ -1678,6 +1933,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/observability/time_travel.hpp`
 
+[Open header](../../cpp/include/avui/observability/time_travel.hpp)
+
 - `avui::observability::FrameEvidence` — struct (provisional)
 - `avui::observability::ScrubState` — struct (provisional)
 - `avui::observability::TimeTravelBuffer` — class (provisional)
@@ -1691,6 +1948,8 @@ with `scripts/generate_api_references.py`.
 - `avui::observability::to_string` — function (provisional)
 
 ## `avui/observability/traces.hpp`
+
+[Open header](../../cpp/include/avui/observability/traces.hpp)
 
 - `avui::observability::TraceBuffer` — class (stable)
 - `avui::observability::TraceContext` — struct (stable)
@@ -1709,6 +1968,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/persistence/audit_storage.hpp`
 
+[Open header](../../cpp/include/avui/persistence/audit_storage.hpp)
+
 - `avui::persistence::AuditSegmentStore` — class (stable)
 - `avui::persistence::AuditStorageConfig` — struct (stable)
 - `avui::persistence::AuditStorageError` — class (stable)
@@ -1718,6 +1979,8 @@ with `scripts/generate_api_references.py`.
 - `avui::persistence::kMinimumMaximumAuditSegmentBytes` — value (stable)
 
 ## `avui/persistence/capture.hpp`
+
+[Open header](../../cpp/include/avui/persistence/capture.hpp)
 
 - `avui::persistence::CaptureContext` — struct (stable)
 - `avui::persistence::CaptureError` — class (stable)
@@ -1731,6 +1994,8 @@ with `scripts/generate_api_references.py`.
 - `avui::persistence::validate_declared_value` — function (stable)
 
 ## `avui/persistence/crash_report.hpp`
+
+[Open header](../../cpp/include/avui/persistence/crash_report.hpp)
 
 - `avui::persistence::CrashReportContext` — struct (stable)
 - `avui::persistence::CrashReportSummary` — struct (stable)
@@ -1751,6 +2016,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/persistence/export.hpp`
 
+[Open header](../../cpp/include/avui/persistence/export.hpp)
+
 - `avui::ThreadExecutor` — class (stable)
 - `avui::persistence::ExportDataset` — struct (stable)
 - `avui::persistence::ExportFormat` — enum (stable)
@@ -1767,6 +2034,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/persistence/migration.hpp`
 
+[Open header](../../cpp/include/avui/persistence/migration.hpp)
+
 - `avui::persistence::MigrationDiagnostic` — struct (stable)
 - `avui::persistence::MigrationDiagnosticCode` — enum (stable)
 - `avui::persistence::MigrationError` — class (stable)
@@ -1778,6 +2047,8 @@ with `scripts/generate_api_references.py`.
 - `avui::persistence::to_string` — function (stable)
 
 ## `avui/persistence/recording.hpp`
+
+[Open header](../../cpp/include/avui/persistence/recording.hpp)
 
 - `avui::persistence::ApplicationRecorder` — class (stable)
 - `avui::persistence::FileRecordingWriter` — class (stable)
@@ -1801,6 +2072,8 @@ with `scripts/generate_api_references.py`.
 - `avui::persistence::to_string` — function (stable)
 
 ## `avui/persistence/replay.hpp`
+
+[Open header](../../cpp/include/avui/persistence/replay.hpp)
 
 - `avui::backend::HeadlessBackend` — class (stable)
 - `avui::config::DeclarativeRuntimeHost` — class (stable)
@@ -1833,6 +2106,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/persistence/restore.hpp`
 
+[Open header](../../cpp/include/avui/persistence/restore.hpp)
+
 - `avui::persistence::RestoreDiagnostic` — struct (stable)
 - `avui::persistence::RestoreDiagnosticCode` — enum (stable)
 - `avui::persistence::RestoreError` — class (stable)
@@ -1845,6 +2120,8 @@ with `scripts/generate_api_references.py`.
 - `avui::persistence::to_string` — function (stable)
 
 ## `avui/persistence/snapshot.hpp`
+
+[Open header](../../cpp/include/avui/persistence/snapshot.hpp)
 
 - `avui::persistence::SnapshotEnvelope` — struct (stable)
 - `avui::persistence::SnapshotError` — class (stable)
@@ -1861,6 +2138,8 @@ with `scripts/generate_api_references.py`.
 - `avui::persistence::to_string` — function (stable)
 
 ## `avui/persistence/storage.hpp`
+
+[Open header](../../cpp/include/avui/persistence/storage.hpp)
 
 - `avui::persistence::LoadResult` — struct (stable)
 - `avui::persistence::LoadSource` — enum (stable)
@@ -1886,6 +2165,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/persistence/widget_state.hpp`
 
+[Open header](../../cpp/include/avui/persistence/widget_state.hpp)
+
 - `avui::WidgetRegistration` — struct (stable)
 - `avui::persistence::WidgetStateCaptureObject` — struct (stable)
 - `avui::persistence::WidgetStateCaptureResult` — struct (stable)
@@ -1906,6 +2187,8 @@ with `scripts/generate_api_references.py`.
 - `avui::persistence::to_string` — function (stable)
 
 ## `avui/plugins/container.hpp`
+
+[Open header](../../cpp/include/avui/plugins/container.hpp)
 
 - `avui::plugins::ServiceCloseReport` — struct (provisional)
 - `avui::plugins::ServiceContainer` — class (provisional)
@@ -1938,6 +2221,8 @@ with `scripts/generate_api_references.py`.
 - `avui::plugins::service_scope_rank` — function (provisional)
 
 ## `avui/plugins/entry.hpp`
+
+[Open header](../../cpp/include/avui/plugins/entry.hpp)
 
 - `avui::plugins::ApiStability` — enum (provisional)
 - `avui::plugins::EntryDeprecation` — struct (provisional)
@@ -1983,6 +2268,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/plugins/lifecycle.hpp`
 
+[Open header](../../cpp/include/avui/plugins/lifecycle.hpp)
+
 - `avui::plugins::HookOutcome` — struct (provisional)
 - `avui::plugins::HookTarget` — struct (provisional)
 - `avui::plugins::LifecycleCoordinator` — class (provisional)
@@ -2005,6 +2292,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/plugins/manager.hpp`
 
+[Open header](../../cpp/include/avui/plugins/manager.hpp)
+
 - `avui::plugins::AdmissionPolicy` — struct (provisional)
 - `avui::plugins::DiscoveredEntries` — struct (provisional)
 - `avui::plugins::EntryProvider` — alias (provisional)
@@ -2026,6 +2315,8 @@ with `scripts/generate_api_references.py`.
 - `avui::plugins::require_safe_plugin_root` — function (provisional)
 
 ## `avui/plugins/plugin_boundary.hpp`
+
+[Open header](../../cpp/include/avui/plugins/plugin_boundary.hpp)
 
 - `avui::plugins::FatalCondition` — class (provisional)
 - `avui::plugins::PluginExceptionKind` — enum (provisional)
@@ -2058,6 +2349,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/plugins/registry.hpp`
 
+[Open header](../../cpp/include/avui/plugins/registry.hpp)
+
 - `avui::plugins::EntryRuntimeState` — enum (provisional)
 - `avui::plugins::OverrideRecord` — struct (provisional)
 - `avui::plugins::PluginContribution` — struct (provisional)
@@ -2071,6 +2364,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/plugins/semver.hpp`
 
+[Open header](../../cpp/include/avui/plugins/semver.hpp)
+
 - `avui::plugins::Semver` — struct (provisional)
 - `avui::plugins::compare_semver` — function (provisional)
 - `avui::plugins::framework_range_valid` — function (provisional)
@@ -2079,6 +2374,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/render/canvas.hpp`
 
+[Open header](../../cpp/include/avui/render/canvas.hpp)
+
 - `avui::Canvas` — class (stable)
 - `avui::PaintError` — class (stable)
 - `avui::Painter` — class (stable)
@@ -2086,15 +2383,21 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/render/cell.hpp`
 
+[Open header](../../cpp/include/avui/render/cell.hpp)
+
 - `avui::Cell` — struct (stable)
 - `avui::operator!=` — function (stable)
 - `avui::operator==` — function (stable)
 
 ## `avui/render/damage.hpp`
 
+[Open header](../../cpp/include/avui/render/damage.hpp)
+
 - `avui::DamageSet` — class (stable)
 
 ## `avui/render/diff.hpp`
+
+[Open header](../../cpp/include/avui/render/diff.hpp)
 
 - `avui::DiffRun` — struct (stable)
 - `avui::DiffTransaction` — struct (stable)
@@ -2103,6 +2406,8 @@ with `scripts/generate_api_references.py`.
 - `avui::kDiffGapTolerance` — value (stable)
 
 ## `avui/render/display_list.hpp`
+
+[Open header](../../cpp/include/avui/render/display_list.hpp)
 
 - `avui::ClearOp` — struct (stable)
 - `avui::Cursor` — struct (stable)
@@ -2121,6 +2426,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/render/pipeline.hpp`
 
+[Open header](../../cpp/include/avui/render/pipeline.hpp)
+
 - `avui::layout::LayoutEngine` — class (stable)
 - `avui::layout::LayoutNode` — class (stable)
 - `avui::render::FrameMetrics` — struct (stable)
@@ -2134,10 +2441,13 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/render/style.hpp`
 
+[Open header](../../cpp/include/avui/render/style.hpp)
+
 - `avui::Attr` — enum (stable)
 - `avui::Attrs` — struct (stable)
 - `avui::Color` — struct (stable)
 - `avui::ColorLevel` — enum (stable)
+- `avui::Hyperlink` — struct (provisional)
 - `avui::Style` — struct (stable)
 - `avui::degrade_attrs` — function (stable)
 - `avui::degrade_color` — function (stable)
@@ -2151,6 +2461,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/application.hpp`
 
+[Open header](../../cpp/include/avui/runtime/application.hpp)
+
 - `avui::AppState` — enum (stable)
 - `avui::Application` — class (stable)
 - `avui::LifecycleError` — class (stable)
@@ -2160,6 +2472,8 @@ with `scripts/generate_api_references.py`.
 - `avui::to_string` — function (stable)
 
 ## `avui/runtime/boundary.hpp`
+
+[Open header](../../cpp/include/avui/runtime/boundary.hpp)
 
 - `avui::runtime::BoundaryKind` — enum (provisional)
 - `avui::runtime::BoundaryPolicy` — enum (provisional)
@@ -2197,6 +2511,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/diagnostics.hpp`
 
+[Open header](../../cpp/include/avui/runtime/diagnostics.hpp)
+
 - `avui::observability::ObservabilitySession` — class (stable)
 - `avui::runtime::InvalidationDiagnostics` — class (stable)
 - `avui::runtime::RuntimeDiagnostics` — class (stable)
@@ -2212,6 +2528,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/easing.hpp`
 
+[Open header](../../cpp/include/avui/runtime/easing.hpp)
+
 - `avui::Easing` — enum (stable)
 - `avui::apply_easing` — function (stable)
 - `avui::easing_from_string` — function (stable)
@@ -2220,6 +2538,8 @@ with `scripts/generate_api_references.py`.
 - `avui::to_string` — function (stable)
 
 ## `avui/runtime/embedding.hpp`
+
+[Open header](../../cpp/include/avui/runtime/embedding.hpp)
 
 - `avui::BackendFactory` — alias (provisional)
 - `avui::LogSink` — alias (provisional)
@@ -2231,6 +2551,8 @@ with `scripts/generate_api_references.py`.
 - `avui::detail::WorkerState` — struct (internal)
 
 ## `avui/runtime/event.hpp`
+
+[Open header](../../cpp/include/avui/runtime/event.hpp)
 
 - `avui::Event` — struct (stable)
 - `avui::EventEmitter` — class (stable)
@@ -2246,6 +2568,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/executor.hpp`
 
+[Open header](../../cpp/include/avui/runtime/executor.hpp)
+
 - `avui::ThreadExecutor` — class (stable)
 - `avui::ThreadExecutorSubmission` — class (provisional)
 - `avui::ThreadExecutorWork` — struct (provisional)
@@ -2253,6 +2577,8 @@ with `scripts/generate_api_references.py`.
 - `avui::default_executor_pool_size` — function (stable)
 
 ## `avui/runtime/interrupt.hpp`
+
+[Open header](../../cpp/include/avui/runtime/interrupt.hpp)
 
 - `avui::InterruptController` — class (stable)
 - `avui::InterruptCounters` — struct (stable)
@@ -2262,6 +2588,8 @@ with `scripts/generate_api_references.py`.
 - `avui::to_string` — function (stable)
 
 ## `avui/runtime/ipc.hpp`
+
+[Open header](../../cpp/include/avui/runtime/ipc.hpp)
 
 - `avui::IpcCoalescing` — enum (stable)
 - `avui::IpcCodecError` — class (stable)
@@ -2314,6 +2642,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/print_above.hpp`
 
+[Open header](../../cpp/include/avui/runtime/print_above.hpp)
+
 - `avui::runtime::PrintAboveFailureSink` — alias (provisional)
 - `avui::runtime::PrintAboveWriteSink` — alias (provisional)
 - `avui::runtime::kMaxPrintAboveLineBytes` — value (provisional)
@@ -2328,6 +2658,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/queue.hpp`
 
+[Open header](../../cpp/include/avui/runtime/queue.hpp)
+
 - `avui::Lane` — enum (stable)
 - `avui::Message` — struct (stable)
 - `avui::PostResult` — enum (stable)
@@ -2340,6 +2672,8 @@ with `scripts/generate_api_references.py`.
 - `avui::lane_capacity` — function (stable)
 
 ## `avui/runtime/retry.hpp`
+
+[Open header](../../cpp/include/avui/runtime/retry.hpp)
 
 - `avui::runtime::RetryAttempt` — struct (provisional)
 - `avui::runtime::RetryBudget` — class (provisional)
@@ -2363,6 +2697,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/scheduler.hpp`
 
+[Open header](../../cpp/include/avui/runtime/scheduler.hpp)
+
 - `avui::Clock` — class (stable)
 - `avui::Debouncer` — class (stable)
 - `avui::EdgePolicy` — enum (stable)
@@ -2379,11 +2715,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/scope.hpp`
 
+[Open header](../../cpp/include/avui/runtime/scope.hpp)
+
 - `avui::Scope` — class (stable)
 - `avui::ScopeCleanupError` — class (stable)
 - `avui::ScopeKind` — enum (stable)
 
 ## `avui/runtime/session.hpp`
+
+[Open header](../../cpp/include/avui/runtime/session.hpp)
 
 - `avui::RuntimeCycle` — struct (stable)
 - `avui::RuntimeSession` — class (stable)
@@ -2393,6 +2733,8 @@ with `scripts/generate_api_references.py`.
 - `avui::SuspendFramePolicy` — enum (stable)
 
 ## `avui/runtime/stdio.hpp`
+
+[Open header](../../cpp/include/avui/runtime/stdio.hpp)
 
 - `avui::runtime::StdioCaptureRecord` — struct (provisional)
 - `avui::runtime::StdioOrigin` — enum (provisional)
@@ -2413,10 +2755,14 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/terminal_session.hpp`
 
+[Open header](../../cpp/include/avui/runtime/terminal_session.hpp)
+
 - `avui::TerminalOptions` — struct (provisional)
 - `avui::TerminalSession` — class (provisional)
 
 ## `avui/runtime/transition.hpp`
+
+[Open header](../../cpp/include/avui/runtime/transition.hpp)
 
 - `avui::TransitionCapacityError` — class (stable)
 - `avui::TransitionEngine` — class (stable)
@@ -2429,6 +2775,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/view.hpp`
 
+[Open header](../../cpp/include/avui/runtime/view.hpp)
+
 - `avui::ViewLifecycleError` — class (stable)
 - `avui::ViewLifecycleMode` — enum (stable)
 - `avui::ViewModeError` — class (stable)
@@ -2439,6 +2787,8 @@ with `scripts/generate_api_references.py`.
 - `avui::to_string` — function (stable)
 
 ## `avui/runtime/widget_worker.hpp`
+
+[Open header](../../cpp/include/avui/runtime/widget_worker.hpp)
 
 - `avui::WidgetWorkerCompletion` — struct (stable)
 - `avui::WidgetWorkerCounters` — struct (stable)
@@ -2480,6 +2830,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/worker_process.hpp`
 
+[Open header](../../cpp/include/avui/runtime/worker_process.hpp)
+
 - `avui::ViewWorkerChildConnection` — class (stable)
 - `avui::ViewWorkerProcessError` — class (stable)
 - `avui::ViewWorkerProcessOptions` — struct (stable)
@@ -2503,6 +2855,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/runtime/worker_supervisor.hpp`
 
+[Open header](../../cpp/include/avui/runtime/worker_supervisor.hpp)
+
 - `avui::ViewWorkerConfig` — struct (stable)
 - `avui::ViewWorkerExit` — struct (stable)
 - `avui::ViewWorkerStatus` — enum (stable)
@@ -2513,6 +2867,8 @@ with `scripts/generate_api_references.py`.
 - `avui::to_string` — function (stable)
 
 ## `avui/secrets/provider.hpp`
+
+[Open header](../../cpp/include/avui/secrets/provider.hpp)
 
 - `avui::secrets::SecretError` — enum (stable)
 - `avui::secrets::SecretProbeResult` — struct (stable)
@@ -2525,6 +2881,8 @@ with `scripts/generate_api_references.py`.
 - `avui::secrets::to_string` — function (stable)
 
 ## `avui/secrets/value.hpp`
+
+[Open header](../../cpp/include/avui/secrets/value.hpp)
 
 - `avui::secrets::SecretResolutionError` — struct (provisional)
 - `avui::secrets::SecretResolver` — class (provisional)
@@ -2548,12 +2906,16 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/style/engine.hpp`
 
+[Open header](../../cpp/include/avui/style/engine.hpp)
+
 - `avui::style::StyleEngine` — class (stable)
 - `avui::style::kMaxScopeOverflowDiagnostics` — value (provisional)
 - `avui::style::kMaxThemeScopeDepth` — value (provisional)
 - `avui::style::kMaxThemeScopes` — value (provisional)
 
 ## `avui/style/markup.hpp`
+
+[Open header](../../cpp/include/avui/style/markup.hpp)
 
 - `avui::style::MarkupResult` — struct (stable)
 - `avui::style::MarkupSpan` — struct (stable)
@@ -2563,11 +2925,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/style/resolve.hpp`
 
+[Open header](../../cpp/include/avui/style/resolve.hpp)
+
 - `avui::style::overlay_holds` — function (stable)
 - `avui::style::resolve_base` — function (stable)
 - `avui::style::resolve_part` — function (stable)
 
 ## `avui/style/selector.hpp`
+
+[Open header](../../cpp/include/avui/style/selector.hpp)
 
 - `avui::style::SelectorResult` — struct (stable)
 - `avui::style::StyleSelector` — class (stable)
@@ -2576,6 +2942,8 @@ with `scripts/generate_api_references.py`.
 - `avui::style::kMaxSelectorLength` — value (stable)
 
 ## `avui/style/theme.hpp`
+
+[Open header](../../cpp/include/avui/style/theme.hpp)
 
 - `avui::style::BorderWeight` — enum (stable)
 - `avui::style::ClassRule` — struct (stable)
@@ -2603,6 +2971,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/style/tokens.hpp`
 
+[Open header](../../cpp/include/avui/style/tokens.hpp)
+
 - `avui::style::ColorRef` — struct (stable)
 - `avui::style::DiagSeverity` — enum (stable)
 - `avui::style::Diagnostic` — struct (stable)
@@ -2620,6 +2990,8 @@ with `scripts/generate_api_references.py`.
 - `avui::style::valid_token_name` — function (stable)
 
 ## `avui/tags/group_operations.hpp`
+
+[Open header](../../cpp/include/avui/tags/group_operations.hpp)
 
 - `avui::Widget` — class (stable)
 - `avui::WidgetTree` — class (stable)
@@ -2648,11 +3020,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/tags/index.hpp`
 
+[Open header](../../cpp/include/avui/tags/index.hpp)
+
 - `avui::tags::QueryPlan` — struct (stable)
 - `avui::tags::QueryResult` — struct (stable)
 - `avui::tags::TagIndex` — class (stable)
 
 ## `avui/tags/predicate.hpp`
+
+[Open header](../../cpp/include/avui/tags/predicate.hpp)
 
 - `avui::tags::Atom` — struct (stable)
 - `avui::tags::AtomKind` — enum (stable)
@@ -2680,6 +3056,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/tags/selection.hpp`
 
+[Open header](../../cpp/include/avui/tags/selection.hpp)
+
 - `avui::Application` — class (stable)
 - `avui::tags::SelectionAddressResolver` — alias (stable)
 - `avui::tags::SelectionError` — class (stable)
@@ -2691,6 +3069,8 @@ with `scripts/generate_api_references.py`.
 - `avui::tags::to_string` — function (stable)
 
 ## `avui/tags/tag.hpp`
+
+[Open header](../../cpp/include/avui/tags/tag.hpp)
 
 - `avui::tags::Provenance` — enum (stable)
 - `avui::tags::Tag` — class (stable)
@@ -2707,10 +3087,14 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/testing/clock.hpp`
 
+[Open header](../../cpp/include/avui/testing/clock.hpp)
+
 - `avui::testing::ClockNonMonotonicError` — class (provisional)
 - `avui::testing::advance_to` — function (provisional)
 
 ## `avui/testing/golden.hpp`
+
+[Open header](../../cpp/include/avui/testing/golden.hpp)
 
 - `avui::testing::GoldenDiffError` — class (provisional)
 - `avui::testing::TrailingSpacePolicy` — alias (provisional)
@@ -2719,6 +3103,8 @@ with `scripts/generate_api_references.py`.
 - `avui::testing::assert_plain_text` — function (provisional)
 
 ## `avui/testing/harness.hpp`
+
+[Open header](../../cpp/include/avui/testing/harness.hpp)
 
 - `avui::testing::HarnessPointerOutOfBoundsError` — class (provisional)
 - `avui::testing::HarnessSettleTimeoutError` — class (provisional)
@@ -2732,10 +3118,14 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/testing/observe.hpp`
 
+[Open header](../../cpp/include/avui/testing/observe.hpp)
+
 - `avui::testing::EventTap` — class (provisional)
 - `avui::testing::observe_events` — function (provisional)
 
 ## `avui/testing/testing.hpp`
+
+[Open header](../../cpp/include/avui/testing/testing.hpp)
 
 - `avui::testing::Event` — alias (provisional)
 - `avui::testing::HeadlessBackend` — alias (provisional)
@@ -2746,9 +3136,13 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/testing/vt_screen.hpp`
 
+[Open header](../../cpp/include/avui/testing/vt_screen.hpp)
+
 - `avui::testing::VtScreen` — class (provisional)
 
 ## `avui/text/grapheme.hpp`
+
+[Open header](../../cpp/include/avui/text/grapheme.hpp)
 
 - `avui::text::GraphemeCluster` — struct (stable)
 - `avui::text::grapheme_clusters` — function (stable)
@@ -2756,6 +3150,8 @@ with `scripts/generate_api_references.py`.
 - `avui::text::graphemes` — function (stable)
 
 ## `avui/text/positions.hpp`
+
+[Open header](../../cpp/include/avui/text/positions.hpp)
 
 - `avui::text::ByteDomain` — struct (stable)
 - `avui::text::ByteIndex` — alias (stable)
@@ -2784,17 +3180,24 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/text/sanitize.hpp`
 
+[Open header](../../cpp/include/avui/text/sanitize.hpp)
+
 - `avui::text::ControlPolicy` — enum (stable)
 - `avui::text::SanitizeOptions` — struct (stable)
 - `avui::text::sanitize` — function (stable)
 
 ## `avui/text/styled_sanitize.hpp`
 
+[Open header](../../cpp/include/avui/text/styled_sanitize.hpp)
+
 - `avui::text::StyledText` — struct (stable)
 - `avui::text::StyledTextSpan` — struct (stable)
+- `avui::text::apply_sgr` — function (provisional)
 - `avui::text::sanitize_sgr` — function (stable)
 
 ## `avui/text/unicode_impl.hpp`
+
+[Open header](../../cpp/include/avui/text/unicode_impl.hpp)
 
 - `avui::text::UnicodeImplementation` — enum (provisional)
 - `avui::text::UnicodeImplementationInfo` — struct (provisional)
@@ -2803,6 +3206,8 @@ with `scripts/generate_api_references.py`.
 - `avui::text::verify_unicode_runtime` — function (provisional)
 
 ## `avui/text/utf8.hpp`
+
+[Open header](../../cpp/include/avui/text/utf8.hpp)
 
 - `avui::text::DecodeResult` — struct (stable)
 - `avui::text::DecodeStatus` — enum (stable)
@@ -2815,12 +3220,18 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/text/width.hpp`
 
+[Open header](../../cpp/include/avui/text/width.hpp)
+
+- `avui::text::GraphemeSpan` — struct (provisional)
 - `avui::text::TextPolicy` — struct (stable)
 - `avui::text::code_point_width` — function (stable)
+- `avui::text::grapheme_spans` — function (provisional)
 - `avui::text::grapheme_width` — function (stable)
 - `avui::text::text_width` — function (stable)
 
 ## `avui/widget/presentation.hpp`
+
+[Open header](../../cpp/include/avui/widget/presentation.hpp)
 
 - `avui::DataWidget` — class (stable)
 - `avui::Freshness` — enum (stable)
@@ -2839,6 +3250,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widget/property.hpp`
 
+[Open header](../../cpp/include/avui/widget/property.hpp)
+
 - `avui::InvalidationClass` — enum (stable)
 - `avui::Property` — class (stable)
 - `avui::PropertyAssignStatus` — enum (stable)
@@ -2852,6 +3265,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widget/registry.hpp`
 
+[Open header](../../cpp/include/avui/widget/registry.hpp)
+
 - `avui::RegistrationResult` — struct (stable)
 - `avui::WidgetRegistration` — struct (stable)
 - `avui::WidgetRegistry` — class (stable)
@@ -2862,12 +3277,16 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widget/semantic_tree.hpp`
 
+[Open header](../../cpp/include/avui/widget/semantic_tree.hpp)
+
 - `avui::SemanticTree` — class (stable)
 - `avui::Widget` — class (stable)
 - `avui::WidgetTree` — class (stable)
 - `avui::kSemanticTreeSchema` — value (stable)
 
 ## `avui/widget/widget.hpp`
+
+[Open header](../../cpp/include/avui/widget/widget.hpp)
 
 - `avui::DuplicateIdError` — class (stable)
 - `avui::Scope` — class (stable)
@@ -2878,6 +3297,8 @@ with `scripts/generate_api_references.py`.
 - `avui::style::CompiledTheme` — struct (stable)
 
 ## `avui/widget/widget_tree.hpp`
+
+[Open header](../../cpp/include/avui/widget/widget_tree.hpp)
 
 - `avui::WidgetRegistry` — class (stable)
 - `avui::WidgetTree` — class (stable)
@@ -2906,6 +3327,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/agent_approval.hpp`
 
+[Open header](../../cpp/include/avui/widgets/agent_approval.hpp)
+
 - `avui::widgets::AgentApproval` — class (provisional)
 - `avui::widgets::AgentDiffView` — class (provisional)
 - `avui::widgets::ApprovalPreview` — struct (provisional)
@@ -2915,6 +3338,8 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::TextView` — class (provisional)
 
 ## `avui/widgets/agent_composer.hpp`
+
+[Open header](../../cpp/include/avui/widgets/agent_composer.hpp)
 
 - `avui::RuntimeSession` — class (provisional)
 - `avui::widgets::AgentCompletionCandidate` — struct (provisional)
@@ -2940,6 +3365,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/agent_diff_view.hpp`
 
+[Open header](../../cpp/include/avui/widgets/agent_diff_view.hpp)
+
 - `avui::widgets::AgentDiffModel` — class (provisional)
 - `avui::widgets::AgentDiffView` — class (provisional)
 - `avui::widgets::AgentDiffViewConfig` — struct (provisional)
@@ -2961,6 +3388,8 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::to_string` — function (provisional)
 
 ## `avui/widgets/agent_graph.hpp`
+
+[Open header](../../cpp/include/avui/widgets/agent_graph.hpp)
 
 - `avui::events::Router` — class (provisional)
 - `avui::focus::FocusManager` — class (provisional)
@@ -2990,6 +3419,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/agent_participants.hpp`
 
+[Open header](../../cpp/include/avui/widgets/agent_participants.hpp)
+
 - `avui::events::Router` — class (provisional)
 - `avui::focus::FocusManager` — class (provisional)
 - `avui::widgets::ParticipantDirectory` — class (provisional)
@@ -3007,6 +3438,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/agent_tool_inspector.hpp`
 
+[Open header](../../cpp/include/avui/widgets/agent_tool_inspector.hpp)
+
 - `avui::widgets::AgentToolInspector` — class (provisional)
 - `avui::widgets::AgentToolInspectorConfig` — struct (provisional)
 - `avui::widgets::AgentToolInspectorModel` — class (provisional)
@@ -3022,6 +3455,8 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::tool_call_status_from_string` — function (provisional)
 
 ## `avui/widgets/agent_transcript.hpp`
+
+[Open header](../../cpp/include/avui/widgets/agent_transcript.hpp)
 
 - `avui::widgets::AgentTranscript` — class (provisional)
 - `avui::widgets::AgentTranscriptConfig` — struct (provisional)
@@ -3048,11 +3483,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/builtins.hpp`
 
+[Open header](../../cpp/include/avui/widgets/builtins.hpp)
+
 - `avui::widgets::builtin_widget_config_schemas` — function (provisional)
 - `avui::widgets::builtin_widget_names` — function (provisional)
 - `avui::widgets::register_builtin_widgets` — function (provisional)
 
 ## `avui/widgets/button.hpp`
+
+[Open header](../../cpp/include/avui/widgets/button.hpp)
 
 - `avui::widgets::Button` — class (stable)
 - `avui::widgets::ButtonVariant` — enum (stable)
@@ -3061,6 +3500,8 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::kButtonConfirmationDeliveryPollMs` — value (stable)
 
 ## `avui/widgets/canvas_widget.hpp`
+
+[Open header](../../cpp/include/avui/widgets/canvas_widget.hpp)
 
 - `avui::widgets::CanvasMeasureCallback` — alias (provisional)
 - `avui::widgets::CanvasPaintCallback` — alias (provisional)
@@ -3078,6 +3519,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/choice_surfaces.hpp`
 
+[Open header](../../cpp/include/avui/widgets/choice_surfaces.hpp)
+
 - `avui::widgets::ChoicePopupLayer` — class (provisional)
 - `avui::widgets::ChoicePopupPanel` — class (provisional)
 - `avui::widgets::ChoiceSurface` — class (provisional)
@@ -3093,10 +3536,14 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/completion_menu.hpp`
 
+[Open header](../../cpp/include/avui/widgets/completion_menu.hpp)
+
 - `avui::widgets::CompletionMenu` — class (stable)
 - `avui::widgets::CompletionMenuConfig` — struct (stable)
 
 ## `avui/widgets/containers.hpp`
+
+[Open header](../../cpp/include/avui/widgets/containers.hpp)
 
 - `avui::commands::CommandRegistry` — class (provisional)
 - `avui::events::Router` — class (provisional)
@@ -3118,9 +3565,13 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/dev_inspector.hpp`
 
+[Open header](../../cpp/include/avui/widgets/dev_inspector.hpp)
+
 - `avui::widgets::DevInspectorWidget` — class (provisional)
 
 ## `avui/widgets/dialog.hpp`
+
+[Open header](../../cpp/include/avui/widgets/dialog.hpp)
 
 - `avui::widgets::Dialog` — class (provisional)
 - `avui::widgets::DialogAction` — struct (provisional)
@@ -3136,6 +3587,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/form_controls.hpp`
 
+[Open header](../../cpp/include/avui/widgets/form_controls.hpp)
+
 - `avui::widgets::BooleanControl` — class (provisional)
 - `avui::widgets::BooleanControlKind` — enum (provisional)
 - `avui::widgets::Checkbox` — class (provisional)
@@ -3149,11 +3602,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/label.hpp`
 
+[Open header](../../cpp/include/avui/widgets/label.hpp)
+
 - `avui::widgets::Label` — class (stable)
 - `avui::widgets::LabelAlign` — enum (stable)
 - `avui::widgets::MarqueeMode` — enum (stable)
 
 ## `avui/widgets/list_view.hpp`
+
+[Open header](../../cpp/include/avui/widgets/list_view.hpp)
 
 - `avui::widgets::ItemRendererRegistry` — class (stable)
 - `avui::widgets::ListFilterCase` — enum (stable)
@@ -3171,6 +3628,8 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::kMaxListTypeaheadBytes` — value (stable)
 
 ## `avui/widgets/markdown_view.hpp`
+
+[Open header](../../cpp/include/avui/widgets/markdown_view.hpp)
 
 - `avui::widgets::default_markdown_registry` — function (provisional)
 - `avui::widgets::kDefaultMarkdownBlockBytes` — value (provisional)
@@ -3219,6 +3678,8 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/model_export.hpp`
 
+[Open header](../../cpp/include/avui/widgets/model_export.hpp)
+
 - `avui::Queue` — class (stable)
 - `avui::Scheduler` — class (stable)
 - `avui::Scope` — class (stable)
@@ -3227,6 +3688,8 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::model_export_command_schema` — function (stable)
 
 ## `avui/widgets/operations_palette.hpp`
+
+[Open header](../../cpp/include/avui/widgets/operations_palette.hpp)
 
 - `avui::WidgetTree` — class (provisional)
 - `avui::control::ApprovalRegistry` — class (provisional)
@@ -3249,11 +3712,15 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/progress_bar.hpp`
 
+[Open header](../../cpp/include/avui/widgets/progress_bar.hpp)
+
 - `avui::widgets::ProgressBar` — class (stable)
 - `avui::widgets::ProgressClampPolicy` — enum (stable)
 - `avui::widgets::ProgressOrientation` — enum (stable)
 
 ## `avui/widgets/spinner_catalog.hpp`
+
+[Open header](../../cpp/include/avui/widgets/spinner_catalog.hpp)
 
 - `avui::widgets::SpinnerRegistrationResult` — struct (stable)
 - `avui::widgets::SpinnerRegistry` — class (stable)
@@ -3267,6 +3734,8 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::kMaxSpinnerNames` — value (stable)
 
 ## `avui/widgets/status_surfaces.hpp`
+
+[Open header](../../cpp/include/avui/widgets/status_surfaces.hpp)
 
 - `avui::widgets::NotificationCard` — class (provisional)
 - `avui::widgets::NotificationCenter` — class (provisional)
@@ -3289,7 +3758,10 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/table.hpp`
 
+[Open header](../../cpp/include/avui/widgets/table.hpp)
+
 - `avui::widgets::ItemRendererRegistry` — class (stable)
+- `avui::widgets::LazyTableModel` — class (provisional)
 - `avui::widgets::Table` — class (stable)
 - `avui::widgets::TableCellKey` — struct (stable)
 - `avui::widgets::TableColumnSpec` — struct (stable)
@@ -3304,9 +3776,13 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/text_area.hpp`
 
+[Open header](../../cpp/include/avui/widgets/text_area.hpp)
+
 - `avui::widgets::TextArea` — class (stable)
 
 ## `avui/widgets/text_buffer.hpp`
+
+[Open header](../../cpp/include/avui/widgets/text_buffer.hpp)
 
 - `avui::widgets::TextAlign` — enum (stable)
 - `avui::widgets::TextBuffer` — class (stable)
@@ -3329,12 +3805,16 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/text_input.hpp`
 
+[Open header](../../cpp/include/avui/widgets/text_input.hpp)
+
 - `avui::widgets::ClipboardService` — class (stable)
 - `avui::widgets::TextInput` — class (stable)
 - `avui::widgets::TextInputMode` — enum (stable)
 - `avui::widgets::TextValidatorRegistry` — class (stable)
 
 ## `avui/widgets/text_util.hpp`
+
+[Open header](../../cpp/include/avui/widgets/text_util.hpp)
 
 - `avui::widgets::ClusterSpan` — struct (stable)
 - `avui::widgets::cluster_spans` — function (stable)
@@ -3345,6 +3825,8 @@ with `scripts/generate_api_references.py`.
 - `avui::widgets::truncate_clusters` — function (stable)
 
 ## `avui/widgets/text_view.hpp`
+
+[Open header](../../cpp/include/avui/widgets/text_view.hpp)
 
 - `avui::widgets::TextDecorationSpan` — struct (stable)
 - `avui::widgets::TextHighlightRule` — struct (stable)
@@ -3357,10 +3839,14 @@ with `scripts/generate_api_references.py`.
 
 ## `avui/widgets/tree_view.hpp`
 
+[Open header](../../cpp/include/avui/widgets/tree_view.hpp)
+
 - `avui::widgets::TreeBranchState` — enum (provisional)
 - `avui::widgets::TreeView` — class (provisional)
 
 ## `avui/widgets/virtualization.hpp`
+
+[Open header](../../cpp/include/avui/widgets/virtualization.hpp)
 
 - `avui::widgets::EvictionMarker` — class (stable)
 - `avui::widgets::KeyedCursor` — alias (stable)

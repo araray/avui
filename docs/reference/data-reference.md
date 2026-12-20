@@ -4,6 +4,10 @@
 
 # Data reference — providers, models, bindings, and safe execution
 
+![Flow from a provider to a keyed row](../assets/diagrams/data.svg)
+
+[Guide](../guides/usage.md) · [Quick reference](quick-reference.md)
+
 Generated from the shared schema artifacts and the installed `avui`
 data catalogs. Factual tables (provider types, parser kinds, defaults,
 buffer bounds, export formats, secret limits) come from the

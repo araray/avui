@@ -555,6 +555,12 @@ def build_config_reference(app: Json, profiles: Json, lints: Json) -> str:
     notes = meta.KEY_NOTES
     lines: list[str] = [GENERATED_NOTE, ""]
     lines.append("# Configuration reference — `avui.app/v1`")
+    lines.extend([
+        "",
+        "![How a document becomes a frame](../assets/diagrams/document.svg)",
+        "",
+        "[Guide](../guides/usage.md) · [Quick reference](quick-reference.md)",
+    ])
     lines.append("")
     lines.append(
         "Every declarative key of the AVUI application document, generated\n"
@@ -779,6 +785,12 @@ def build_widget_reference(app: Json, profiles: Json, facts: Mapping[str, Any]) 
     }
     lines: list[str] = [GENERATED_NOTE, ""]
     lines.append("# Widget reference")
+    lines.extend([
+        "",
+        "![Widget measurement and painting](../assets/diagrams/widget.svg)",
+        "",
+        "[Guide](../guides/concepts.md) · [Quick reference](quick-reference.md)",
+    ])
     lines.append("")
     lines.append(
         "Every widget type registered in the framework catalog, generated from\n"
@@ -953,6 +965,12 @@ def build_data_reference(app: Json, profiles: Json, facts: Mapping[str, Any]) ->
     retry_defaults = facts["retry_defaults"]
     lines: list[str] = [GENERATED_NOTE, ""]
     lines.append("# Data reference — providers, models, bindings, and safe execution")
+    lines.extend([
+        "",
+        "![Flow from a provider to a keyed row](../assets/diagrams/data.svg)",
+        "",
+        "[Guide](../guides/usage.md) · [Quick reference](quick-reference.md)",
+    ])
     lines.append("")
     lines.append(
         "Generated from the shared schema artifacts and the installed `avui`\n"
@@ -1361,6 +1379,12 @@ NAMESPACE_SUMMARIES = {
 def build_command_reference(operations: Json) -> str:
     lines: list[str] = [GENERATED_NOTE, ""]
     lines.append("# Command reference")
+    lines.extend([
+        "",
+        "![From a key to a command](../assets/diagrams/input.svg)",
+        "",
+        "[Guide](../guides/keyboard-input.md) · [Quick reference](quick-reference.md)",
+    ])
     lines.append("")
     lines.append(
         "The registered semantic command set\n"
