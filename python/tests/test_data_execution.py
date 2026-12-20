@@ -331,6 +331,39 @@ async def test_async_process_exec_preserves_argv_and_enforces_output_bound() -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(os.name != "posix", reason="POSIX asyncio process contract")
+@pytest.mark.parametrize("reject", [False, True], ids=["output-cap", "failed-sink"])
+async def test_async_delivery_stop_drains_the_child_pipe(
+    monkeypatch: pytest.MonkeyPatch, reject: bool
+) -> None:
+    original_spawn = asyncio.create_subprocess_exec
+    children: list[asyncio.subprocess.Process] = []
+    delivered: list[bytes] = []
+
+    async def spawn(*argv: object, **options: object) -> asyncio.subprocess.Process:
+        process = await original_spawn(*argv, **options)  # type: ignore[arg-type]
+        children.append(process)
+        return process
+
+    def receive(chunk: bytes) -> None:
+        delivered.append(chunk)
+        if reject:
+            raise RuntimeError("observer refused output")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    # Exceed both the delivery limit and asyncio's pipe high-water mark.
+    result = await run_process_async(
+        _python("import os;os.write(1,b'x'*1000000)", max_output=1024),
+        on_stdout_chunk=receive,
+    )
+    assert result.outcome is (ExecOutcome.SPAWN_FAILED if reject else ExecOutcome.TRUNCATED)
+    assert b"".join(delivered) == result.stdout_bytes == b"x" * 1024
+    assert len(children) == 1
+    assert children[0].returncode is not None
+    assert children[0].stdout is not None and children[0].stdout.at_eof()
+
+
+@pytest.mark.asyncio
 async def test_async_process_rejects_invalid_arguments_before_platform_work() -> None:
     with pytest.raises(ArgumentError) as invalid_spec:
         await run_process_async(cast(ExecSpec, object()))

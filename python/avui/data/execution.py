@@ -881,7 +881,7 @@ async def run_process_async(
     async def read_stdout() -> None:
         nonlocal output_truncated, stdout_sink_failed
         seen = 0
-        while True:
+        while not stop_reading.is_set():
             try:
                 chunk = await asyncio.wait_for(
                     stdout_stream.read(_READ_BYTES),
@@ -894,7 +894,6 @@ async def run_process_async(
                     except BaseException:
                         stdout_sink_failed = True
                         stop_reading.set()
-                        return
                 continue
             if not chunk:
                 return
@@ -910,11 +909,16 @@ async def run_process_async(
                     except BaseException:
                         stdout_sink_failed = True
                         stop_reading.set()
-                        return
+                        break
             if len(chunk) > room:
                 output_truncated = True
                 stop_reading.set()
-                return
+
+        # Delivery has stopped, but a full StreamReader pauses its pipe and
+        # can prevent process.wait() from observing EOF during termination.
+        # Discard one chunk at a time without retaining data or calling hooks.
+        while await stdout_stream.read(_READ_BYTES):
+            pass
 
     async def read_stderr() -> None:
         nonlocal stderr_log_failed
