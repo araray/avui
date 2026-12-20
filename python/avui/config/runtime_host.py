@@ -107,6 +107,7 @@ from avui.tags import SelectionError, SelectionManager, TagIndex
 from avui.widget import (
     ClipboardService,
     ConfirmationRequest,
+    InvalidationClass,
     ItemRendererRegistry,
     ModalConfirmationService,
     SemanticTree,
@@ -2861,6 +2862,8 @@ class DeclarativeRuntimeHost:
 
     def _publish_focus_event(self, event: Event, node: object | None) -> bool:
         target = node if isinstance(node, Widget) else None
+        if target is not None and event.type in {"focus.in", "focus.out", "focus.within"}:
+            target.mark_invalidated(InvalidationClass.STYLE)
         return not self._publish_routed(event, target).default_prevented
 
     def _publish_widget_event(self, event: Event) -> None:

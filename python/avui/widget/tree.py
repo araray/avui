@@ -419,6 +419,10 @@ class WidgetTree:
                     router = config.router
 
                     def deliver_focus(event: Event, node: object | None) -> bool:
+                        if isinstance(node, Widget) and event.type in {
+                            "focus.in", "focus.out", "focus.within"
+                        }:
+                            node.mark_invalidated(InvalidationClass.STYLE)
                         routed = (
                             router.dispatch_direct(event)
                             if node is None

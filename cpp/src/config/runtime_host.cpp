@@ -2792,6 +2792,14 @@ class DeclarativeRuntimeHost::Impl {
             [this](std::string message) { diagnose(std::move(message)); });
         focus_.set_delivery(
             [this](const Event& event, const events::Node* node) {
+                // Traversal changes pseudo-states without writing widget
+                // properties. Dirty both focus endpoints and changed ancestors.
+                if (node && (event.type == "focus.in" || event.type == "focus.out" ||
+                             event.type == "focus.within")) {
+                    if (auto* widget = event_origin(event)) {
+                        widget->mark_invalidated(InvalidationClass::Style);
+                    }
+                }
                 Event routed = publish_routed(event, node);
                 return !routed.default_prevented;
             });
