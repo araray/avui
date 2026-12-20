@@ -373,6 +373,11 @@ class _Composer:
             result.environment_error |= interpolated.environment_error
         return result
 
+    def _resolve_package(self, declaration: dict[str, Any]) -> tuple[Path, SourceDocument]:
+        from ._packages import resolve
+
+        return resolve(self.root.parent, declaration, self.options.source_limits)
+
     def expand(
         self,
         path: Path,
@@ -487,12 +492,8 @@ class _Composer:
                         continue
                     prepared: SourceDocument | None = None
                     if source.startswith("pkg:"):
-                        from ._packages import resolve
-
                         try:
-                            imported_path, prepared = resolve(
-                                self.root.parent, declaration, self.options.source_limits
-                            )
+                            imported_path, prepared = self._resolve_package(declaration)
                         except (ValueError, TypeError, RuntimeError, OSError) as error:
                             self.diagnostics.append(_diagnostic(
                                 local, _IMPORT_PACKAGE, f"{source[:384]}: {error}",

@@ -81,3 +81,78 @@ def test_locked_package_is_checked_before_render(garden: Path, native: bool) -> 
     render()
     lock.unlink()
     render()
+
+
+def _set_version(directory: Path, version: str) -> None:
+    path = directory / "avui.pkg.json"
+    manifest = json.loads(path.read_bytes())
+    manifest["version"] = version
+    path.write_text(json.dumps(manifest))
+
+
+def _lock(app: Path, *candidates: str, ok: bool = True) -> str:
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/lock_packages.py"), str(app), *candidates],
+        cwd=app.parent,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == (0 if ok else 2), result.stderr
+    assert "Traceback" not in result.stderr
+    return result.stderr
+
+
+def test_highest_compatible_version_and_transitive_backtracking(garden: Path) -> None:
+    root = garden.parent
+    latest = shutil.copytree(root / "flowers", root / "latest")
+    _set_version(latest, "1.8.0")
+    vendor = root / "leaves"
+    vendor.mkdir()
+    (vendor / "avui.pkg.json").write_text(
+        json.dumps(
+            {
+                "schema": "avui.pkg/v1",
+                "name": "leaves",
+                "version": "1.2.0",
+                "entry": "leaf.yaml",
+            }
+        )
+    )
+    leaf = vendor / "leaf.yaml"
+    leaf.write_text("schema: avui.app/v1\n")
+    lock = root / "avui.lock.json"
+    _lock(garden, "flowers", "leaves", "latest")
+    before = lock.read_bytes()
+    selected = json.loads(before)["packages"]
+    assert list(selected) == ["flowers"]
+    assert selected["flowers"]["version"] == "1.8.0"
+    _lock(garden, "latest", "leaves", "flowers")
+    assert lock.read_bytes() == before
+
+    for directory, version in (("latest", "^2"), ("flowers", "^1")):
+        entry = root / directory / "garden.yaml"
+        entry.write_text(
+            entry.read_text() + f'imports: [{{from: "pkg:leaves@{version}"}}]\n'
+        )
+    _lock(garden, "latest", "leaves", "flowers")
+    valid = lock.read_bytes()
+    chosen = json.loads(valid)["packages"]
+    assert chosen["flowers"]["version"] == "1.4.2"
+    assert chosen["leaves"]["version"] == "1.2.0"
+    assert load_composed_app(garden).ok
+
+    # A second edge must agree with the transitive constraint on leaves.
+    original = garden.read_text()
+    garden.write_text(original + '  - {from: "pkg:leaves@^2", as: stems}\n')
+    failure = _lock(garden, "flowers", "leaves", ok=False)
+    assert "app.yaml" in failure and "leaves@^2" in failure
+    assert lock.read_bytes() == valid
+    garden.write_text(original)
+    failure = _lock(garden, "latest", "leaves", ok=False)
+    assert "garden.yaml" in failure and "leaves@^2" in failure
+    assert lock.read_bytes() == valid
+    leaf.write_text('schema: avui.app/v1\nimports: [{from: "pkg:flowers@^1"}]\n')
+    failure = _lock(garden, "flowers", "leaves", ok=False)
+    assert "AVC-IMPORT-CYCLE" in failure
+    assert lock.read_bytes() == valid

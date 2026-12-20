@@ -110,12 +110,16 @@ def _substitute(
     doc.source_bytes = max(doc.source_bytes, size)
 
 
-def resolve(
-    root: Path, declaration: dict[str, Any], limits: SourceLimits
-) -> tuple[Path, SourceDocument]:
+def requirement(declaration: dict[str, Any]) -> tuple[str, str]:
     name, sep, version_range = declaration["from"][4:].partition("@")
     if not sep or not _NAME.fullmatch(name) or not version_range:
         raise ValueError("expected pkg:name@range")
+    return name, version_range
+
+
+def resolve(
+    root: Path, declaration: dict[str, Any], limits: SourceLimits
+) -> tuple[Path, SourceDocument]:
     lock_path = (root / "avui.lock.json").resolve()
     lock = _metadata(
         _read(lock_path, root, min(limits.max_bytes, 1048576)),
@@ -124,6 +128,16 @@ def resolve(
         limits,
     )
     packages = _mapping(lock.get("packages"), "locked packages")
+    return resolve_pin(root, declaration, limits, packages)
+
+
+def resolve_pin(
+    root: Path,
+    declaration: dict[str, Any],
+    limits: SourceLimits,
+    packages: dict[str, Any],
+) -> tuple[Path, SourceDocument]:
+    name, version_range = requirement(declaration)
     pin = _mapping(packages.get(name), f"lock entry for {name}")
     path = pin.get("path")
     version = pin.get("version")

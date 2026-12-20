@@ -92,7 +92,7 @@ imports:
         - {type: label, id: flower, text: "Flor de maio"}
 ```
 
-The importer explicitly pins one local directory per package. From the
+The lockfile pins one local directory per reachable package. From the
 repository root, run the following checks without changing any files.
 
 ```sh
@@ -103,11 +103,19 @@ build/cpp/avui-run run "$garden/app.yaml" --render-once --trust trusted
 ```
 
 To publish a changed local package, review its manifest and entry, then
-run the first command without `--check` and include **all** chosen
-directories. The command replaces the whole lockfile beside the app.
-Review that diff and run both validators. Neither validator rewrites
-the lock. The pin generator records your exact selections. It does
-not download packages or choose from a global registry.
+run the first command without `--check` and supply the candidate directories
+for the whole dependency graph. The tool considers imports in document
+order and tries the highest compatible SemVer first. A tie goes to the
+lexically first resolved path, regardless of command line order. Only
+reachable packages enter the lock. Discovery is entirely offline.
+
+For example, suppose `flowers@1.8.0` imports `leaves@^2` while
+`flowers@1.4.2` imports `leaves@^1`. If you supply both flowers directories
+and only `leaves@1.2.0`, the solver returns to the earlier choice and pins
+`flowers@1.4.2`. An incompatible second import, a cycle with no alternative,
+or exhaustion of the 512-trial search budget leaves the previous lock
+untouched. Narrow the candidate list if the search reaches that limit.
+Review the lockfile diff and run both validators. Neither rewrites it.
 
 | Step | Contract |
 |---|---|
