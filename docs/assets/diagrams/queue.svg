@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="799" viewBox="0 0 1600 799" role="img">
+<title>Queue capacities and per-cycle budgets</title>
+<desc>Queue capacities and per-cycle budgets</desc>
+<rect x="0" y="0" width="1600" height="133" fill="#101529"/><g transform="translate(51 47) scale(1.12)">
+<g transform="translate(0 5) scale(1)">
+<path fill="#F57218" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<g transform="translate(0 3) scale(1)">
+<path fill="#D7371D" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<g transform="translate(0 0) scale(1)">
+<path fill="#FFE4B3" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<rect x="141" y="21" width="6" height="7" fill="#FFAF27"/>
+</g>
+<text x="1548" y="77" font-family="JetBrains Mono" font-size="21" font-weight="600" fill="#FFE4B3" text-anchor="end" >FIELD GUIDE   /   26</text>
+<text x="265" y="84" font-family="Lato" font-size="44" font-weight="900" fill="#FFF6E7" text-anchor="start" >Five lanes share one UI writer</text>
+<rect x="0" y="133" width="1600" height="628" fill="#FFF6E7"/><rect x="56" y="180" width="580" height="78" fill="#183869"/><text x="85" y="229" font-family="JetBrains Mono" font-size="26" font-weight="600" fill="#FFE4B3" text-anchor="start" >Lifecycle</text>
+<text x="608" y="229" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFAF27" text-anchor="end" >63 + 1 reserved</text>
+<path d="M636 219H715V415H811" fill="none" stroke="#2457A1" stroke-width="4"/>
+<rect x="56" y="278" width="580" height="78" fill="#101529"/><text x="85" y="327" font-family="JetBrains Mono" font-size="26" font-weight="600" fill="#FFE4B3" text-anchor="start" >Input</text>
+<text x="608" y="327" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFAF27" text-anchor="end" >256</text>
+<path d="M636 317H715V415H811" fill="none" stroke="#2457A1" stroke-width="4"/>
+<rect x="56" y="376" width="580" height="78" fill="#101529"/><text x="85" y="425" font-family="JetBrains Mono" font-size="26" font-weight="600" fill="#FFE4B3" text-anchor="start" >Provider</text>
+<text x="608" y="425" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFAF27" text-anchor="end" >1,024</text>
+<path d="M636 415H715V415H811" fill="none" stroke="#2457A1" stroke-width="4"/>
+<rect x="56" y="474" width="580" height="78" fill="#101529"/><text x="85" y="523" font-family="JetBrains Mono" font-size="26" font-weight="600" fill="#FFE4B3" text-anchor="start" >Timer</text>
+<text x="608" y="523" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFAF27" text-anchor="end" >512</text>
+<path d="M636 513H715V415H811" fill="none" stroke="#2457A1" stroke-width="4"/>
+<rect x="56" y="572" width="580" height="78" fill="#101529"/><text x="85" y="621" font-family="JetBrains Mono" font-size="26" font-weight="600" fill="#FFE4B3" text-anchor="start" >Internal</text>
+<text x="608" y="621" font-family="JetBrains Mono" font-size="23" font-weight="700" fill="#FFAF27" text-anchor="end" >512</text>
+<path d="M636 611H715V415H811" fill="none" stroke="#2457A1" stroke-width="4"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M810 413h20v-6l10 8 -10 8v-6h-20Z"/>
+<rect x="845" y="272" width="680" height="284" fill="#101529"/><text x="884" y="333" font-family="JetBrains Mono" font-size="20" font-weight="600" fill="#FFAF27" text-anchor="start" >DRAIN CYCLE</text>
+<text x="884" y="405" font-family="Lato" font-size="46" font-weight="900" fill="#FFF6E7" text-anchor="start" >256 messages maximum</text>
+<text x="884" y="470" font-family="Lato" font-size="26" font-weight="400" fill="#FFE4B3" text-anchor="start" >Lane batch caps, in priority order</text>
+<text x="884" y="513" font-family="Lato" font-size="26" font-weight="400" fill="#FFE4B3" text-anchor="start" >64    /    64    /    128    /    32    /    64</text>
+<rect x="0" y="712" width="1600" height="87" fill="#101529"/><g transform="translate(64 755) scale(2.8)">
+<path fill="#FFAF27" fill-rule="evenodd" d="M-1 -6H1V-4H2V-2H4V-1H6V1H4V2H2V4H1V6H-1V4H-2V2H-4V1H-6V-1H-4V-2H-2V-4H-1Z"/>
+<rect x="-0.75" y="-0.75" width="1.5" height="1.5" fill="#101529"/>
+</g>
+<text x="108" y="764" font-family="Lato" font-size="25" font-weight="700" fill="#FFE4B3" text-anchor="start" >The reserved lifecycle slot keeps an emergency request admissible when ordinary capacity is exhausted.</text>
+
+</svg>

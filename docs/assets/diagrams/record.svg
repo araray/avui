@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="535" viewBox="0 0 1600 535" role="img">
+<title>A recording is a test input</title>
+<desc>A recording is a test input</desc>
+<rect x="0" y="0" width="1600" height="535" fill="#FFF6E7"/><rect x="0" y="0" width="1600" height="133" fill="#101529"/><g transform="translate(51 47) scale(1.12)">
+<g transform="translate(0 5) scale(1)">
+<path fill="#F57218" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#F57218" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<g transform="translate(0 3) scale(1)">
+<path fill="#D7371D" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#D7371D" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<g transform="translate(0 0) scale(1)">
+<path fill="#FFE4B3" fill-rule="evenodd" d="M0 28V22H3V16H6V11H9V6H12V3H15V0H26V3H29V6H32V11H35V16H38V22H41V28H30V23H28V21H13V23H11V28Z M15 15H26V11H24V7H22V5H19V7H17V11H15Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M35 0H46V6H49V12H52V17H54V20H57V17H59V12H62V6H65V0H76V6H73V12H70V18H67V23H64V26H61V28H50V26H47V23H44V18H41V12H38V6H35Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M79 0H89V19H91V21H100V19H102V0H112V22H110V25H107V27H104V28H87V27H84V25H81V22H79Z"/>
+<path fill="#FFE4B3" fill-rule="evenodd" d="M116 0H138V7H132V21H138V28H116V21H122V7H116Z"/>
+
+</g>
+<rect x="141" y="21" width="6" height="7" fill="#FFAF27"/>
+</g>
+<text x="1548" y="77" font-family="JetBrains Mono" font-size="21" font-weight="600" fill="#FFE4B3" text-anchor="end" >FIELD GUIDE   /   07</text>
+<text x="265" y="84" font-family="Lato" font-size="44" font-weight="900" fill="#FFF6E7" text-anchor="start" >A recording is a test input</text>
+<g transform="translate(48 189) scale(1)">
+<rect x="0" y="0" width="337" height="6" fill="#2457A1"/><text x="0" y="50" font-family="JetBrains Mono" font-size="22" font-weight="600" fill="#A52C1A" text-anchor="start" >01</text>
+<text x="0" y="109" font-family="Lato" font-size="39" font-weight="900" fill="#101529" text-anchor="start" >Capture</text>
+<text x="0" y="162" font-family="Lato" font-size="26" font-weight="400" fill="#101529" text-anchor="start" >CONFIG + flags</text>
+<text x="0" y="200" font-family="Lato" font-size="26" font-weight="400" fill="#101529" text-anchor="start" >Fresh local path</text>
+
+</g>
+<path fill="#D7371D" fill-rule="evenodd" d="M387 284h20v-6l10 8 -10 8v-6h-20Z"/>
+<g transform="translate(436 189) scale(1)">
+<rect x="0" y="0" width="337" height="6" fill="#D7371D"/><text x="0" y="50" font-family="JetBrains Mono" font-size="22" font-weight="600" fill="#A52C1A" text-anchor="start" >02</text>
+<text x="0" y="109" font-family="Lato" font-size="39" font-weight="900" fill="#101529" text-anchor="start" >Seal</text>
+<text x="0" y="162" font-family="Lato" font-size="26" font-weight="400" fill="#101529" text-anchor="start" >Bound and redact</text>
+<text x="0" y="200" font-family="Lato" font-size="26" font-weight="400" fill="#101529" text-anchor="start" >Write avui.record/v1</text>
+
+</g>
+<path fill="#D7371D" fill-rule="evenodd" d="M775 284h20v-6l10 8 -10 8v-6h-20Z"/>
+<g transform="translate(824 189) scale(1)">
+<rect x="0" y="0" width="337" height="6" fill="#F57218"/><text x="0" y="50" font-family="JetBrains Mono" font-size="22" font-weight="600" fill="#A52C1A" text-anchor="start" >03</text>
+<text x="0" y="109" font-family="Lato" font-size="39" font-weight="900" fill="#101529" text-anchor="start" >Verify</text>
+<text x="0" y="162" font-family="Lato" font-size="26" font-weight="400" fill="#101529" text-anchor="start" >Check integrity</text>
+<text x="0" y="200" font-family="Lato" font-size="26" font-weight="400" fill="#101529" text-anchor="start" >Choose replay mode</text>
+
+</g>
+<path fill="#D7371D" fill-rule="evenodd" d="M1163 284h20v-6l10 8 -10 8v-6h-20Z"/>
+<g transform="translate(1212 189) scale(1)">
+<rect x="0" y="0" width="337" height="6" fill="#183869"/><text x="0" y="50" font-family="JetBrains Mono" font-size="22" font-weight="600" fill="#A52C1A" text-anchor="start" >04</text>
+<text x="0" y="109" font-family="Lato" font-size="39" font-weight="900" fill="#101529" text-anchor="start" >Compare</text>
+<text x="0" y="162" font-family="Lato" font-size="26" font-weight="400" fill="#101529" text-anchor="start" >Find the first mismatch</text>
+<text x="0" y="200" font-family="Lato" font-size="26" font-weight="400" fill="#101529" text-anchor="start" >Report an exit code</text>
+
+</g>
+<rect x="0" y="448" width="1600" height="87" fill="#101529"/><g transform="translate(64 491) scale(2.8)">
+<path fill="#FFAF27" fill-rule="evenodd" d="M-1 -6H1V-4H2V-2H4V-1H6V1H4V2H2V4H1V6H-1V4H-2V2H-4V1H-6V-1H-4V-2H-2V-4H-1Z"/>
+<rect x="-0.75" y="-0.75" width="1.5" height="1.5" fill="#101529"/>
+</g>
+<text x="108" y="500" font-family="Lato" font-size="25" font-weight="700" fill="#FFE4B3" text-anchor="start" >Stored mode verifies saved frames. Reconstruction also exercises the embedded document.</text>
+
+</svg>

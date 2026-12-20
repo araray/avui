@@ -1,0 +1,104 @@
+# Frames you can reproduce
+
+![Orla, a sunset over water with a weather panel, a chart and a list of crossings](../assets/screens/porto.png)
+
+[Watch the water and the chart move](../assets/animation/porto.gif) · [Read the complete application](../demos/porto.py)
+
+The skyline and water occupy **64 columns by 12 rows**. Each cell holds an
+upper half block, `▀`. AVUI sets its foreground to one sample of the sky and
+its background to the next. The 12 rows give the landscape 24 vertical
+samples. The clock, numbers, destinations and bars are illustrative data.
+Nothing here queries a weather service or a ferry schedule.
+
+## Draw the waterfront
+
+Run these commands from the repository root with an activated Python
+environment containing the AVUI dependencies.
+
+```sh
+PYTHONPATH=python python docs/demos/porto.py --tick 7
+PYTHONPATH=python python docs/demos/porto.py --live
+```
+
+The first command writes a plain-text projection. Color carries the two
+samples in each cell, so a file of that text shows a rectangle of half blocks.
+The second command needs a POSIX terminal with at least **108 × 32** cells.
+Use a UTF-8 font with continuous block glyphs and truecolor for the pictured
+result. Press a key to leave. On a smaller screen the demo asks for a resize.
+
+Inspect `Orla.paint`. The top coordinate for cell `(x, y)` is `(x, 2*y)`.
+A time-dependent value only changes the water below the horizon and the
+heights of the bars. A blank space in the status panel still has a background.
+The status names convey information without relying on the dot color.
+
+Try changing the wave period in `scenery`. Capture ticks 0, 6, 12 and 18.
+Compare **styles** in the water region. Comparing just `plain_text()` will
+miss a color-only change. A good regression test fixes the sunset position
+and checks that a foreground or background in the water changed.
+
+![Frame lifecycle from layout through the backend transaction](../assets/diagrams/frame.svg)
+
+`FramePipeline.mount` retains a paintable. The sample invalidates the viewport
+on each tick to keep the example small. The pipeline still compares the
+resulting cells before sending runs to the backend. For a large view, keep
+the last and next bounds of a moving object and damage their union instead.
+When a live commit reports a recoverable failure, the demo keeps the current
+tick for a bounded retry. Notice the `finally` block that gives the terminal
+back even after a failed frame.
+
+## One dashboard, four kinds of state
+
+![Seven synthetic shards, task dependencies, progress and a diff](../assets/screens/showcase.png)
+
+[Source](../../examples/python/showcase.py) · `PYTHONPATH=python python examples/python/showcase.py --live`
+
+Follow a single row across the table. Its shard name is the identity. A sort
+can change its position without changing that identity. On the right, the
+highlight belongs to a task waiting for approval. A status gauge represents
+a quantity, and the diff has its own file and hunk cursor. A single global
+“current row” would lose at least three of these meanings.
+
+## See which state survives a change
+
+| Exercise | Reproduce from the root | What to look for |
+|---|---|---|
+| [Move a card](../assets/animation/kanban_deck.gif) | `PYTHONPATH=python python examples/python/kanban_deck.py` | Compare the same card before and after the command. A lane count changes with it. |
+| [Follow one timer](../assets/animation/focus_timer.gif) | `PYTHONPATH=python python examples/python/focus_timer.py` | The queue and the current phase belong to one timeline. |
+| [Boot on virtual time](../assets/animation/boot_cinematic.gif) | `PYTHONPATH=python python examples/python/boot_cinematic.py` | Compare the last ordinary frame with the reduced-motion capture. |
+| [Walk ten themes](../assets/animation/theme_parade.gif) | `PYTHONPATH=python python examples/python/theme_parade.py --live` | Layout stays recognizable when the token palette changes. |
+| [Move through a million rows](../../examples/python/million_rows.py) | `PYTHONPATH=python python examples/python/million_rows.py` | The logical row count is much larger than the rendered viewport. |
+
+![A middle viewport into the virtualized million-row ledger](../assets/screens/million_rows.png)
+
+### Reproduce a cell capture
+
+These screens are renderings of successful `HeadlessBackend` commits. The
+capture reads `committed_canvas.rows()` before the example shuts down. It
+maps each lead cell to a column, uses the stored foreground, background and
+attributes, and skips continuation cells. The terminal lens uses 12 × 24
+pixel cells, JetBrains Mono at 20 px, 24 px of outer margin and the Trama
+ink/wool pair for terminal defaults. No extra UI text was painted over the
+captures. The tour GIFs step through captured frames, so playback speed is
+illustrative. Orla shows all 24 ticks. The example tours use their sampled
+checkpoints.
+
+For the palette tour use a truecolor profile. The default headless profile
+has eight colors. On this checkout Solarized Light can reduce both text and
+surface to the same index. To test that choice explicitly, create the backend
+as follows before constructing the style engine.
+
+```python
+from dataclasses import replace
+from avui.backend import HeadlessBackend, HeadlessConfig
+from avui.backend.capabilities import ColorLevel
+from avui.core import Size
+
+cfg = HeadlessConfig(Size(120, 30))
+base = HeadlessBackend(cfg).capabilities
+rgb = replace(base, color=replace(base.color, level=ColorLevel.TRUECOLOR))
+backend = HeadlessBackend(cfg, profile=rgb)
+```
+
+![Dracula theme applied to a keyed table, token samples, gauges and labels](../assets/screens/theme_parade.png)
+
+[Theme source](../../examples/python/theme_parade.py) · [Example catalog](../../examples/README.md) · [Debug a terminal](troubleshooting.md)
