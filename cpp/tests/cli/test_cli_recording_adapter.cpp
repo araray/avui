@@ -164,7 +164,7 @@ RecordingMetadata record_real_run(const std::filesystem::path &app_path,
 
   host.start();
   std::uint64_t sequence = 0;
-  for (const std::string &text : {"x", "y"}) {
+  for (const std::string text : {"x", "y"}) {
     clock.advance_ms(40);
     Event event = make_paste(++sequence, clock.now_ms(), text);
     backend.push_event(event);
@@ -763,7 +763,7 @@ TEST(RecordingAdapterFps, OutOfBoundsFpsIsAUsageFaultBeforeTheRunner) {
         return test_runner(invocation);
       };
   const TempPath target{unique_temp("avui-recording-adapter", ".record.json")};
-  for (const std::string &bad : {"0", "121", "-5", "fast", "30x", ""}) {
+  for (const std::string bad : {"0", "121", "-5", "fast", "30x", ""}) {
     const CapturedOutput output = capture([&] {
       EXPECT_EQ(run_record({"record", probe.app.string(),
                             target.value.string(), "--fps", bad},

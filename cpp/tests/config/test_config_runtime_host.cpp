@@ -2480,7 +2480,7 @@ class SparklineStateWidget final : public Widget {
           last_value_(&properties(), "last_value",
                       PropertyDeclaration<double>{}),
           show_last_(&properties(), "show_last",
-                     PropertyDeclaration<bool>{true}) {
+                     PropertyDeclaration<bool>{true, {}, {}}) {
         declare_persistence_field(PersistenceField{
             "last_value", "float", nlohmann::json(0.0), Sensitivity::Public,
             ""});
