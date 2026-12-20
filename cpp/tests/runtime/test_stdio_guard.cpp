@@ -509,6 +509,31 @@ TEST(StdioGuardTest, SourceAttributionFlowsIntoRecords) {
   EXPECT_EQ(guard.records()[1].attribution, "unattributed");
 }
 
+TEST(StdioGuardTest, ReentrantSinkWriteIsRetainedWithoutRedelivery) {
+  FakeTerminal terminal;
+  TerminalStdioCapture::Options options;
+  int calls = 0;
+  options.diagnostic_sink = [&](const StdioCaptureRecord &) {
+    if (++calls == 1) {
+      std::cerr << "nested write\n";
+    }
+  };
+  TerminalStdioCapture guard(options);
+  guard.activate();
+  std::cout << "first write\n";
+  std::cout << "second write\n";
+  guard.release();
+  terminal.restore();
+
+  EXPECT_EQ(calls, 2);
+  const auto retained = guard.records();
+  ASSERT_EQ(retained.size(), 3u);
+  EXPECT_EQ(retained[0].text, "first write");
+  EXPECT_EQ(retained[1].text, "nested write");
+  EXPECT_EQ(retained[2].text, "second write");
+  EXPECT_EQ(terminal.content(), "");
+}
+
 TEST(StdioGuardTest, FailingDiagnosticSinkIsCountedNotPropagated) {
   FakeTerminal terminal;
   TerminalStdioCapture::Options options;

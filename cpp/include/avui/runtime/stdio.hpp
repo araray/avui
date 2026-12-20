@@ -202,7 +202,6 @@ private:
   std::uint64_t violations_dropped_ = 0;
   std::uint64_t sink_failures_ = 0;
   std::uint64_t restoration_failures_ = 0;
-  bool sink_active_ = false;
 
   // Activation state (recursive-mutex serialized).
   mutable std::recursive_mutex activation_mutex_;

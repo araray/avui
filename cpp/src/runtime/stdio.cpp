@@ -665,6 +665,10 @@ avui::Error TerminalStdioCapture::build_violation(StdioStream stream,
 std::optional<avui::Error>
 TerminalStdioCapture::accept_record(StdioStream stream, StdioOrigin origin,
                                     std::string &&raw) {
+  // A diagnostic callback can itself invoke an iostream. Retain that
+  // record without recursively calling the same sink. Other writers
+  // (including the two descriptor readers) remain independent.
+  static thread_local const TerminalStdioCapture *delivering = nullptr;
   // Sanitize the untrusted bytes first (escape/OSC stripped, ill-formed
   // UTF-8 replaced), then split into lines and bound each record.
   const std::string sanitized = text::sanitize(raw);
@@ -692,7 +696,7 @@ TerminalStdioCapture::accept_record(StdioStream stream, StdioOrigin origin,
           dropped_bytes_ += record.text.size();
         } else {
           records_.push_back(record);
-          if (!sink_active_ && options_.diagnostic_sink) {
+          if (delivering != this && options_.diagnostic_sink) {
             to_deliver.push_back(std::move(record));
           }
         }
@@ -712,6 +716,7 @@ TerminalStdioCapture::accept_record(StdioStream stream, StdioOrigin origin,
     }
   }
   if (!to_deliver.empty()) {
+    const auto *previous = std::exchange(delivering, this);
     try {
       for (const StdioCaptureRecord &record : to_deliver) {
         options_.diagnostic_sink(record);
@@ -720,8 +725,7 @@ TerminalStdioCapture::accept_record(StdioStream stream, StdioOrigin origin,
       std::lock_guard<std::mutex> lock(state_mutex_);
       sink_failures_ += 1;
     }
-    std::lock_guard<std::mutex> lock(state_mutex_);
-    sink_active_ = false;
+    delivering = previous;
   }
   return violation;
 }
