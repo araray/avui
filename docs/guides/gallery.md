@@ -94,9 +94,9 @@ a quantity, and the diff has its own file and hunk cursor. A single global
 ### Reproduce a cell capture
 
 These screens are renderings of successful `HeadlessBackend` commits. The
-capture reads `committed_canvas.rows()` before the example shuts down. It
+capture reads `committed_canvas.rows()` from the committed frame. It
 maps each lead cell to a column, uses the stored foreground, background and
-attributes, and skips continuation cells. The terminal lens uses 12 × 24
+attributes, and skips continuation cells. The PNG renderer uses 12 × 24
 pixel cells, JetBrains Mono at 20 px, 24 px of outer margin and the Trama
 ink/wool pair for terminal defaults. No extra UI text was painted over the
 captures. The tour GIFs step through captured frames, so playback speed is
@@ -119,6 +119,48 @@ base = HeadlessBackend(cfg).capabilities
 rgb = replace(base, color=replace(base.color, level=ColorLevel.TRUECOLOR))
 backend = HeadlessBackend(cfg, profile=rgb)
 ```
+
+### Refresh the component screenshots
+
+The [capture command](../../examples/components/capture.py) calls the same
+Python builders as the [component manual](../reference/components.md).
+It reads the last committed grid and renders the rows containing content,
+including any blank rows between them. A wide glyph occupies its original
+number of columns. A cell with default colors inherits the Trama foreground
+and background. A styled cell keeps the resolved colors from AVUI.
+
+Use an environment with AVUI installed. Only screenshot maintenance requires
+Playwright, a Chromium browser and the JetBrains Mono font. To try a single
+control without changing the book, run these commands from the project root.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python examples/components/capture.py frame --output build/preview
+python examples/components/gallery.py frame
+```
+
+Compare `build/preview/frame.png` with the printed frame. Change the title
+in the example and repeat. The label should move or clip according to the
+assigned area. The canvas should keep its original width. For an installed
+browser, skip the browser download and add `--browser /path/to/chrome` to
+the capture commands.
+
+Run the first command below to compare the whole collection without
+writing files. The next two replace one approved image and rebuild the
+manual. Omit the widget name to regenerate all images.
+
+```sh
+python examples/components/capture.py --check
+python examples/components/capture.py frame
+python examples/components/build_manual.py
+```
+
+The image check compares PNG bytes. Browser, font and platform changes
+can affect antialiasing or compression. When a comparison fails, compare
+the plain text, inspect the cells and regenerate into a preview directory
+before replacing any pictures. The lighter `build_manual.py --check`
+verifies the text and the presence of the frames without launching a browser.
 
 ![Dracula theme applied to a keyed table, token samples, gauges and labels](../assets/screens/theme_parade.png)
 

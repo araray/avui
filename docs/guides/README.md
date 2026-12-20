@@ -1,9 +1,23 @@
 # AVUI user guides
 
+[![A cat astronaut waves from the Cosmos scene in the Sul examples](../assets/screens/cosmos.png)](../../examples/sul/README.md)
+
 Start with the [gallery](gallery.md), then find a single control in the
 [illustrated component manual](../reference/components.md). The guides
 describe the programs in the checkout. The [specifications](../specs/)
 describe obligations, including features still being implemented.
+
+### Follow one control through the library
+
+Open the [frame example](../reference/components.md#frame) and compare
+the two constructors with its screenshot. Change “Vinyl club” to a longer
+title and rerun the example. Try a different padding value. Check which
+cells belong to the border and which belong to the child, then follow
+[painting and commit](architecture.md#5-trace-paint-commit-and-repair).
+The [capture instructions](gallery.md#refresh-the-component-screenshots)
+show how to compare a new frame with the published page.
+
+## Guide index
 
 | Guide | Contents |
 |---|---|

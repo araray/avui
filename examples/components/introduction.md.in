@@ -53,7 +53,8 @@ does not establish equal styles, keyboard behavior or accessibility.
 
 Add a builder to both source files and register it in `PAGES`. Add an
 explanation and an experiment in [notes.json](../../examples/components/notes.json).
-Capture the committed screen as [described here](../guides/gallery.md)
+Run `python examples/components/capture.py NAME` with the new widget name
+using the [screenshot setup](../guides/gallery.md#refresh-the-component-screenshots)
 and run `python examples/components/build_manual.py`. The builder checks the
 catalog against `core_widget_registrations()`, verifies a nonempty Python
 frame and checks for a PNG and native construction block. Compile and run
