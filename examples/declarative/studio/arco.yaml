@@ -132,6 +132,9 @@ views:
                   - {type: label, id: door, text: "02   /   PORTÕES", tags: [coral]}
                   - type: table
                     id: stages
+                    conditional_styles:
+                      - {column: seats, op: ge, value: 80, style: {fg: {r: 23, g: 16, b: 49}, bg: {r: 255, g: 126, b: 167}, attrs: [bold]}}
+                      - {column: seats, op: lt, value: 25, style: {fg: {r: 23, g: 16, b: 49}, bg: {r: 131, g: 255, b: 216}, attrs: [bold]}}
                     tags: [gates]
                     model: model:gates
                     row_key: name

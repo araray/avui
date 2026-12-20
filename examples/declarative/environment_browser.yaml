@@ -4,6 +4,29 @@ application:
   id: com.example.avui-environment-browser
   profile: dashboard
 
+# Lume • Tab moves the focus accent. Run with --colors truecolor.
+themes:
+  - name: default
+    styles:
+      defaults: {fg: {r: 239, g: 244, b: 255}, bg: {r: 16, g: 32, b: 67}}
+      glyphs: {requested: light, sets: [ascii, light]}
+      overlays:
+        focus: {fg: {r: 255, g: 177, b: 216}, attrs: [bold]}
+        error: {fg: {r: 255, g: 163, b: 143}, attrs: [bold]}
+        stale: {fg: {r: 136, g: 206, b: 255}, attrs: [italic]}
+      classes:
+        - class: ledger
+          parts:
+            - {part: header, style: {fg: {r: 255, g: 177, b: 216}, attrs: [bold]}}
+            - {part: zebra, style: {bg: {r: 30, g: 51, b: 93}}}
+            - {part: cursor-row, style: {fg: {r: 16, g: 32, b: 67}, bg: {r: 136, g: 206, b: 255}, attrs: [bold]}}
+            - {part: selected, style: {fg: {r: 16, g: 32, b: 67}, bg: {r: 109, g: 247, b: 207}, attrs: [bold]}}
+      rules:
+        - {selector: "#title", style: {fg: {r: 16, g: 32, b: 67}, bg: {r: 136, g: 206, b: 255}, attrs: [bold]}}
+        - {selector: ".panel", style: {fg: {r: 136, g: 206, b: 255}}}
+        - {selector: ".accent", style: {fg: {r: 109, g: 247, b: 207}, attrs: [bold]}}
+        - {selector: "#status", style: {fg: {r: 16, g: 32, b: 67}, bg: {r: 255, g: 177, b: 216}, attrs: [bold]}}
+
 providers:
   environment:
     type: command
@@ -123,7 +146,7 @@ views:
         children:
           - type: label
             id: title
-            text: "Runtime environment — variables, platform, locale, and executable search path"
+            text: "✧   LUME    /    Variables    +    platform    +    locale    +    search path"
             align: center
           - type: grid
             id: workspace
@@ -137,12 +160,14 @@ views:
               - {row: 1, column: 1}
             children:
               - type: frame
+                tags: [panel]
                 id: environment-frame
                 title: Process environment
                 footer: "env — table filtering and stable row selection"
                 padding: 1
                 children:
                   - type: table
+                    tags: [ledger]
                     id: environment-table
                     model: model:environment-rows
                     row_key: name
@@ -152,12 +177,14 @@ views:
                     pin_columns: 1
                     show_counts: true
               - type: frame
+                tags: [panel]
                 id: platform-frame
                 title: Platform identity
                 footer: "uname -srmo"
                 padding: 1
                 children:
                   - type: table
+                    tags: [ledger]
                     id: platform-table
                     model: model:platform-rows
                     row_key: kernel
@@ -171,25 +198,31 @@ views:
                 minima: [7, 7]
                 children:
                   - type: frame
+                    tags: [panel]
                     id: locale-frame
                     title: Locale configuration
                     footer: "locale"
                     padding: 1
                     children:
                       - type: table
+                        tags: [ledger]
                         id: locale-table
+                        conditional_styles:
+                          - {column: value, op: contains, value: "UTF-8", style: {fg: {r: 16, g: 32, b: 67}, bg: {r: 109, g: 247, b: 207}, attrs: [bold]}}
                         model: model:locale-rows
                         row_key: name
                         header: true
                         selection: row
                         show_counts: true
                   - type: frame
+                    tags: [panel]
                     id: path-frame
                     title: PATH search order
                     footer: "One stable list item per directory"
                     padding: 1
                     children:
                       - type: list-view
+                        tags: [accent]
                         id: path-list
                         model: model:path-items
                         row_key: index

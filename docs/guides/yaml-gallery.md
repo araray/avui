@@ -6,12 +6,14 @@
 to see the commands behind the numbers, the bindings that move those
 numbers into controls, and the labels that draw a sunset on the Guaíba.
 Each example runs directly under either command-line program. No library
-consumer, plugin or extra script is needed for the four featured applications.
+consumer, plugin or extra script is needed for these screens.
 
 | Open the source | What to try | Capture size |
 |---|---|---|
 | [Farol](../../examples/declarative/farol.yaml) | Watch three Linux collectors update at different intervals. Filter the layout by tag | 100 × 28 |
 | [Arco](../../examples/declarative/studio/arco.yaml) | Read the festival programme. Compare the skyline and pulse with the data that draws them | 96 × 26 |
+| [Ramo](../../examples/declarative/git_activity.yaml) | Inspect a repository and follow changes in the State column as you edit files | 122 × 36 |
+| [Pulso](../../examples/declarative/live_stream.yaml) | Watch live samples change color as they cross the alert threshold | 126 × 30 |
 | [Travessia](../../examples/declarative/studio/travessia.yaml) | Take a bike across the lake. Reuse a shortcut on two different buttons | 80 × 20 |
 | [Disco](../../examples/declarative/studio/disco.yaml) | Change two controls by ID while leaving focus where it is | 82 × 21 |
 | [35 individual screens](../demos/yaml/) | Isolate a single widget. Select YAML in the [interactive manual](../reference/components.html) to compare code and first frame | 80 × 24 for the preview |
@@ -44,12 +46,12 @@ avui run "$file" --trust trusted --theme sul --colors truecolor --no-persist
 
 The first command prints one plain, provider-inactive frame. You should see
 `sampling CPU…`. The second starts an interactive session. Wait for the
-clock and the three gauges to populate. **F10** exits all three examples.
-Ctrl+X also quits when an editor has not consumed it. Use a real terminal
+clock and the three gauges to populate. Press **Ctrl+X** to quit when
+focus is outside an editor. Use a real terminal
 for live interaction. A pipe cannot supply an interactive terminal.
 
-Farol, Travessia and Disco use the named theme `sul`. Arco and the three
-telemetry examples below declare their own inline theme named `default`.
+Farol, Travessia and Disco use the named theme `sul`. The eight other
+screens declare their own inline theme named `default`.
 They open in color without a theme flag. An explicit theme takes precedence. On a terminal with a smaller palette try
 `--colors 256`. The field names and numeric values remain useful even
 without the hues. A width below 100 columns can truncate the legends,
@@ -216,6 +218,74 @@ renderers: {seats: avui.bar, sound: avui.percent}
 A column declaration can specify `cell_renderer` directly. The host checks
 its own registrations first, then the built-ins. A renderer name selects
 a known implementation. YAML cannot inject executable drawing code.
+
+### Color a value before formatting it
+
+Arco compares the raw number of occupied seats with two thresholds.
+The bar and its printed percentage share the resulting cell style. At
+82% the background is coral. At 46% the regular table style shows
+through. At 19% the cell turns mint. Change a value in `models.gates.values`
+and reopen the file to check both sides of a boundary.
+
+```yaml
+renderers: {seats: avui.bar, sound: avui.percent}
+conditional_styles:
+  - column: seats
+    op: ge
+    value: 80
+    style: {fg: {r: 23, g: 16, b: 49}, bg: {r: 255, g: 126, b: 167}, attrs: [bold]}
+  - column: seats
+    op: lt
+    value: 25
+    style: {fg: {r: 23, g: 16, b: 49}, bg: {r: 131, g: 255, b: 216}, attrs: [bold]}
+```
+
+Use the column **key** in each rule. Up to 256 rules can target a table.
+Rules merge in declaration order on the matching cell, so a later
+background can replace an earlier one. Selection can add further styling.
+
+| Operator | Useful for | Example |
+|---|---|---|
+| `eq`, `ne` | Equality or inequality against a literal of the same type | `{column: uid, op: eq, value: "0"}` matches the string returned by the account collector |
+| `lt`, `le`, `gt`, `ge` | Strict or inclusive comparisons of numbers or strings | Use numeric columns for percentages. Text compares lexically, so `"9"` sorts after `"80"` |
+| `contains` | Case-sensitive substring in a string | `{column: state, op: contains, value: "M"}` also catches `"MM"` |
+| `isnull` | A missing field or a JSON null | Omit `value`. A zero or an empty string still counts as a value |
+
+The last column shows the predicate only. Add a nonempty `style` containing
+`fg`, `bg` or `attrs`. A misspelled column, operator or member produces a
+construction diagnostic with the table ID and rule path.
+
+### Ramo · follow a working tree
+
+[![Ramo displaying a Git tree, violet and amber branches, color-coded status cells and striped commit history](../assets/screens/ramo.png)](../../examples/declarative/git_activity.yaml)
+
+The screenshot uses a local demonstration repository with fictional radio
+station commits. The data comes from real `git status --short`, `git branch`
+and `git log` calls. Save the absolute path to the screen before moving to
+the repository you want to inspect.
+
+```sh
+screen="$PWD/examples/declarative/git_activity.yaml"
+avui run "$screen" --trust trusted --colors truecolor --no-persist
+```
+
+Edit a tracked file in a second terminal. The next status refresh shows
+an amber `M`. A new untracked path gets a violet `??`, an addition a
+mint `A`, and a deletion a coral `D`. The codes stay readable in plain
+text. **Tab** twice from the changes table, then press **Right** to open
+the repository tree. The `ledger` tag shares the headers and cursor style
+between the changes and history tables. Only the changes table declares
+status rules.
+
+The same pattern applies to the other command dashboards.
+
+| Open the source | Watch for |
+|---|---|
+| [Vento](../../examples/declarative/process_monitor.yaml) | Process states containing `R`, `D` or `Z` use lime, blue or coral |
+| [Roda](../../examples/declarative/user_accounts.yaml) | UID zero and shells containing `nologin` stand out in separate columns |
+| [Lume](../../examples/declarative/environment_browser.yaml) | Locale values containing `UTF-8` turn mint. Check the environment data before sharing a screenshot |
+| [Aurora](../../examples/declarative/morning_briefing.yaml) | The `meter` tag gives the memory and disk gauges gold fills and peach tracks |
+| [Duna](../../examples/declarative/disk_usage.yaml) | Tab between the warm-toned panels and follow the active row |
 
 ### Publish a programme in Markdown
 
@@ -418,12 +488,13 @@ Type a space in the dedication to see the editor insert it as text.
 
 ## What the screenshots establish
 
-The four applications were launched in Linux pseudoterminals with
-`TERM=xterm-256color`, `COLORTERM=truecolor`, the named theme and
-persistence disabled. A terminal decoder read the ANSI output. The
+The featured applications ran in Linux pseudoterminals with
+`TERM=xterm-256color`, `COLORTERM=truecolor` and persistence disabled.
+Farol, Travessia and Disco used `sul`. Arco, Ramo and Pulso used their
+inline palettes. A terminal decoder read the ANSI output. The
 images use the resulting cells, JetBrains Mono, a 12 × 24 pixel grid,
-24 pixels of margin and a dark terminal background. The Farol image is
-a live Python run. The studio images and animated steps are from the
+24 pixels of margin and a dark terminal background. Farol, Ramo and
+Pulso show the Python runner. The studio images and animated steps are from the
 native runner. The GIF timing is for reading. Your machine's clock,
 counters and process population will differ.
 

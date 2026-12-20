@@ -182,6 +182,10 @@ views:
                   - type: table
                     tags: [readings]
                     id: process-table
+                    conditional_styles:
+                      - {column: state, op: contains, value: "R", style: {fg: {r: 6, g: 38, b: 46}, bg: {r: 232, g: 237, b: 100}, attrs: [bold]}}
+                      - {column: state, op: contains, value: "Z", style: {fg: {r: 6, g: 38, b: 46}, bg: {r: 255, g: 153, b: 124}, attrs: [bold]}}
+                      - {column: state, op: contains, value: "D", style: {fg: {r: 6, g: 38, b: 46}, bg: {r: 135, g: 198, b: 255}, attrs: [bold]}}
                     model: model:process-rows
                     row_key: pid
                     header: true

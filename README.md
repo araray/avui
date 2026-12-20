@@ -42,7 +42,10 @@ Use a 100 × 28 UTF-8 terminal on Linux and press F10 to quit. The
 ticket, a mixtape editor and a guide to using tags for styling, layout
 queries and shortcuts. Try [Arco’s festival programme](examples/declarative/studio/arco.yaml)
 for an offline mix of Markdown, badges and charts. [Pulso](examples/declarative/live_stream.yaml)
-changes color when a sample crosses 80 percent.
+changes color when a sample crosses 80 percent. [Ramo](examples/declarative/git_activity.yaml)
+uses the same Table as the library examples to color Git status codes.
+The [cell styling guide](docs/guides/yaml-gallery.md#color-a-value-before-formatting-it)
+shows how to match text, numbers and missing fields.
 
 [![Arco festival programme, shoreline skyline, signal, ticket meters and evening sets](docs/assets/screens/arco.png)](docs/guides/yaml-gallery.md#arco)
 

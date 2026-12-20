@@ -4,6 +4,34 @@ application:
   id: com.example.avui-morning-briefing
   profile: dashboard
 
+# Aurora • Tab moves the focus accent. Run with --colors truecolor.
+themes:
+  - name: default
+    styles:
+      defaults: {fg: {r: 255, g: 241, b: 215}, bg: {r: 50, g: 30, b: 60}}
+      glyphs: {requested: light, sets: [ascii, light]}
+      overlays:
+        focus: {fg: {r: 255, g: 228, b: 120}, attrs: [bold]}
+        error: {fg: {r: 255, g: 149, b: 175}, attrs: [bold]}
+        stale: {fg: {r: 255, g: 180, b: 139}, attrs: [italic]}
+      classes:
+        - class: ledger
+          parts:
+            - {part: header, style: {fg: {r: 255, g: 228, b: 120}, attrs: [bold]}}
+            - {part: zebra, style: {bg: {r: 75, g: 46, b: 75}}}
+            - {part: cursor-row, style: {fg: {r: 50, g: 30, b: 60}, bg: {r: 255, g: 180, b: 139}, attrs: [bold]}}
+            - {part: selected, style: {fg: {r: 50, g: 30, b: 60}, bg: {r: 137, g: 237, b: 219}, attrs: [bold]}}
+        - class: meter
+          parts:
+            - {part: fill, style: {fg: {r: 255, g: 228, b: 120}, attrs: [bold]}}
+            - {part: track, style: {fg: {r: 255, g: 180, b: 139}}}
+            - {part: label, style: {fg: {r: 255, g: 241, b: 215}, attrs: [bold]}}
+      rules:
+        - {selector: "#title", style: {fg: {r: 50, g: 30, b: 60}, bg: {r: 255, g: 180, b: 139}, attrs: [bold]}}
+        - {selector: ".panel", style: {fg: {r: 255, g: 180, b: 139}}}
+        - {selector: ".accent", style: {fg: {r: 137, g: 237, b: 219}, attrs: [bold]}}
+        - {selector: "#status", style: {fg: {r: 50, g: 30, b: 60}, bg: {r: 255, g: 228, b: 120}, attrs: [bold]}}
+
 providers:
   today:
     type: command
@@ -193,7 +221,7 @@ views:
         children:
           - type: label
             id: title
-            text: "Morning briefing — date, calendar, uptime, memory, disk, and sessions"
+            text: "☀   AURORA    /    Calendar    +    uptime    +    resources    +    sessions"
             align: center
           - type: split
             id: workspace
@@ -208,12 +236,14 @@ views:
                 tracks: ["cells(6)", "cells(10)", fill]
                 children:
                   - type: frame
+                    tags: [panel]
                     id: today-frame
                     title: Today
                     footer: "date +%A/%d/%B"
                     padding: 1
                     children:
                       - type: table
+                        tags: [ledger]
                         id: today-table
                         model: model:today-rows
                         row_key: weekday
@@ -221,12 +251,14 @@ views:
                         grid: true
                         selection: none
                   - type: frame
+                    tags: [panel]
                     id: calendar-frame
                     title: Month calendar
                     footer: "cal — week rows in command order"
                     padding: 1
                     children:
                       - type: list-view
+                        tags: [accent]
                         id: calendar-list
                         model: model:calendar-lines
                         row_key: label
@@ -234,6 +266,7 @@ views:
                         sort: none
                         empty_text: "cal returned no rows"
                   - type: frame
+                    tags: [panel]
                     id: uptime-frame
                     title: Uptime
                     footer: "uptime — bound to the label text"
@@ -241,6 +274,7 @@ views:
                     children:
                       - type: label
                         id: uptime-label
+                        tags: [accent]
                         text: "waiting for the first uptime sample"
               - type: split
                 id: telemetry-column
@@ -249,24 +283,28 @@ views:
                 minima: [6, 6, 10]
                 children:
                   - type: frame
+                    tags: [panel]
                     id: memory-frame
                     title: Memory pressure
                     footer: "Live /proc/meminfo calculation"
                     padding: 1
                     children:
                       - type: progress-bar
+                        tags: [meter]
                         id: memory-bar
                         model: model:memory-percent
                         min: 0
                         max: 100
                         label: "RAM used"
                   - type: frame
+                    tags: [panel]
                     id: disk-frame
                     title: Root filesystem
                     footer: "os.statvfs('/') — allocated blocks on /"
                     padding: 1
                     children:
                       - type: progress-bar
+                        tags: [meter]
                         id: disk-bar
                         model: model:disk-percent
                         min: 0
@@ -279,12 +317,14 @@ views:
                     minima: [22, 22]
                     children:
                       - type: frame
+                        tags: [panel]
                         id: memory-detail-frame
                         title: Memory detail
                         footer: "free -b — raw bytes"
                         padding: 1
                         children:
                           - type: table
+                            tags: [ledger]
                             id: memory-table
                             model: model:memory-rows
                             row_key: kind
@@ -292,12 +332,14 @@ views:
                             zebra: true
                             selection: none
                       - type: frame
+                        tags: [panel]
                         id: sessions-frame
                         title: Login sessions
                         footer: "who — refreshes every 30 seconds"
                         padding: 1
                         children:
                           - type: table
+                            tags: [ledger]
                             id: session-table
                             model: model:session-rows
                             row_key: terminal

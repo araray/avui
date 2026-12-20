@@ -4,6 +4,29 @@ application:
   id: com.example.avui-user-accounts
   profile: dashboard
 
+# Roda • Tab moves the focus accent. Run with --colors truecolor.
+themes:
+  - name: default
+    styles:
+      defaults: {fg: {r: 231, g: 255, b: 243}, bg: {r: 16, g: 45, b: 47}}
+      glyphs: {requested: light, sets: [ascii, light]}
+      overlays:
+        focus: {fg: {r: 255, g: 218, b: 137}, attrs: [bold]}
+        error: {fg: {r: 255, g: 158, b: 145}, attrs: [bold]}
+        stale: {fg: {r: 130, g: 235, b: 190}, attrs: [italic]}
+      classes:
+        - class: ledger
+          parts:
+            - {part: header, style: {fg: {r: 255, g: 218, b: 137}, attrs: [bold]}}
+            - {part: zebra, style: {bg: {r: 21, g: 67, b: 68}}}
+            - {part: cursor-row, style: {fg: {r: 16, g: 45, b: 47}, bg: {r: 130, g: 235, b: 190}, attrs: [bold]}}
+            - {part: selected, style: {fg: {r: 16, g: 45, b: 47}, bg: {r: 163, g: 202, b: 255}, attrs: [bold]}}
+      rules:
+        - {selector: "#title", style: {fg: {r: 16, g: 45, b: 47}, bg: {r: 130, g: 235, b: 190}, attrs: [bold]}}
+        - {selector: ".panel", style: {fg: {r: 130, g: 235, b: 190}}}
+        - {selector: ".accent", style: {fg: {r: 163, g: 202, b: 255}, attrs: [bold]}}
+        - {selector: "#status", style: {fg: {r: 16, g: 45, b: 47}, bg: {r: 255, g: 218, b: 137}, attrs: [bold]}}
+
 providers:
   accounts:
     type: command
@@ -93,7 +116,7 @@ views:
         children:
           - type: label
             id: title
-            text: "Identity directory — accounts, groups, and active sessions"
+            text: "◎   RODA    /    Accounts    +    groups    +    active sessions"
             align: center
           - type: grid
             id: workspace
@@ -105,13 +128,18 @@ views:
               - {row: 0, column: 1}
             children:
               - type: frame
+                tags: [panel]
                 id: account-frame
                 title: Accounts
                 footer: "getent passwd — stable identity by login name"
                 padding: 1
                 children:
                   - type: table
+                    tags: [ledger]
                     id: account-table
+                    conditional_styles:
+                      - {column: uid, op: eq, value: "0", style: {fg: {r: 16, g: 45, b: 47}, bg: {r: 255, g: 218, b: 137}, attrs: [bold]}}
+                      - {column: shell, op: contains, value: "nologin", style: {fg: {r: 16, g: 45, b: 47}, bg: {r: 163, g: 202, b: 255}, attrs: [bold]}}
                     model: model:account-rows
                     row_key: user
                     header: true
@@ -126,12 +154,14 @@ views:
                 minima: [9, 7]
                 children:
                   - type: frame
+                    tags: [panel]
                     id: group-frame
                     title: Groups and membership
                     footer: "getent group"
                     padding: 1
                     children:
                       - type: table
+                        tags: [ledger]
                         id: group-table
                         model: model:group-rows
                         row_key: group
@@ -140,12 +170,14 @@ views:
                         selection: row
                         show_counts: true
                   - type: frame
+                    tags: [panel]
                     id: session-frame
                     title: Active sessions
                     footer: "who — refreshes every 5 seconds"
                     padding: 1
                     children:
                       - type: list-view
+                        tags: [accent]
                         id: session-list
                         model: model:session-items
                         row_key: terminal
