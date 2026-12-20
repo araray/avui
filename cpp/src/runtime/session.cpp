@@ -449,8 +449,23 @@ bool RuntimeSession::stdio_capture_active() const {
     return stdio_guard_ != nullptr && stdio_guard_->active();
 }
 
+std::vector<runtime::StdioCaptureRecord> RuntimeSession::stdio_diagnostics() const {
+    if (!stdio_guard_) {
+        return {};
+    }
+    return stdio_guard_->records();
+}
+
+std::uint64_t RuntimeSession::stdio_writes() const {
+    return stdio_guard_ ? stdio_guard_->captured_writes() : 0;
+}
+
+std::uint64_t RuntimeSession::stdio_diagnostics_dropped() const {
+    return stdio_guard_ ? stdio_guard_->dropped_records() : 0;
+}
+
 void RuntimeSession::install_stdio_guard() {
-    if (!config_.strict_stdio) {
+    if (!config_.capture_stdio && !config_.strict_stdio) {
         return;
     }
     const backend::CapabilityProfile* capabilities = capabilities_;
@@ -461,7 +476,8 @@ void RuntimeSession::install_stdio_guard() {
     if (!stdio_guard_) {
         stdio_escalation_ = std::make_shared<StdioEscalation>();
         runtime::TerminalStdioCapture::Options guard_options;
-        guard_options.strict = true;
+        guard_options.strict = config_.strict_stdio;
+        guard_options.diagnostic_sink = config_.stdio_diagnostic_sink;
         const std::shared_ptr<StdioEscalation> escalation =
             stdio_escalation_;
         Application* application = &app_;
@@ -492,6 +508,7 @@ void RuntimeSession::install_stdio_guard() {
             };
         stdio_guard_ = std::make_unique<runtime::TerminalStdioCapture>(
             std::move(guard_options));
+        stdio_guard_->set_source_attribution(app_.app_id());
     }
     stdio_guard_->activate();
 }

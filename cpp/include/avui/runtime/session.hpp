@@ -14,6 +14,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <memory>
 
@@ -77,6 +78,11 @@ struct RuntimeSessionConfig {
     // write escalates through the lifecycle lane as a scheduled
     // runtime.strict_stdio_write failure.
     bool strict_stdio = false;
+    // Opt into capture without escalation. Strict mode always implies
+    // capture. The optional sink runs on the originating iostream thread
+    // or descriptor reader and must be thread-safe and nonblocking.
+    bool capture_stdio = false;
+    std::function<void(const runtime::StdioCaptureRecord&)> stdio_diagnostic_sink{};
 };
 
 struct RuntimeCycle {
@@ -171,10 +177,12 @@ public:
     }
     bool backend_started() const { return backend_started_; }
     bool suspension_in_progress() const { return suspension_in_progress_; }
-    // True while the strict-stdio guard (AVUI-PLG-026/027/028) holds the
-    // process stdout/stderr. The guard exists only when the session was
-    // configured with strict_stdio and the backend is not headless.
+    // The terminal guard skips headless backends. Its bounded history
+    // and counters remain available after restoration.
     bool stdio_capture_active() const;
+    std::vector<runtime::StdioCaptureRecord> stdio_diagnostics() const;
+    std::uint64_t stdio_writes() const;
+    std::uint64_t stdio_diagnostics_dropped() const;
 
 private:
     friend class TerminalSession;

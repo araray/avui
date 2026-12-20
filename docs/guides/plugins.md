@@ -302,19 +302,60 @@ in the application's aggregated shutdown.
 
 ## Stdio discipline
 
-A terminal UI owns its terminal; stray stdout/stderr writes corrupt the
-frame and break the single-writer invariant. The rules:
+The renderer needs exclusive access to the terminal. A plugin that prints
+a status line can overwrite a table, shift the cursor or leave the next
+frame out of sync. Send diagnostics to an injected sink and avoid global
+console logging handlers.
 
-- While a backend owns the screen in raw/alternate-screen mode, framework
-  code never writes to stdout/stderr and never installs global console
-  logging handlers; diagnostics flow to the injected diagnostics sink
-  (default target: a file or in-memory ring, never the terminal).
-- An opt-in stdio capture guard intercepts stray writes while the backend
-  owns the screen, attributes them, and routes them to the diagnostics sink.
-- Strict-stdio development mode escalates any stray write to an error:
-  `avui run --strict-stdio CONFIG`.
-- During suspension and external-process interaction the backend yields the
-  terminal first, so legitimate child output has a defined window.
+| Situation | What to use | What happens to a stray write |
+|---|---|---|
+| Develop a plugin | `avui run --strict-stdio CONFIG` or `avui-run run --strict-stdio CONFIG` | The session escalates the violation on the application writer and restores the terminal |
+| Keep a live dashboard running | Ordinary Python or POSIX native interactive runner | The session captures a bounded diagnostic. The renderer continues to paint |
+| Embed AVUI in a process with its own logging | Set `capture_stdio` explicitly on the session | Native library sessions default to off, Python sessions default to on. Strict mode implies capture |
+| Write a plain frame to a pipe | Headless backend | Neither guard intercepts the payload |
+
+### Inspect a write after restoration
+
+With an existing application, backend and pipeline, a native host can
+inspect the records after `run()` returns. Keep the sink short. An iostream
+write may invoke it on the calling thread, while file descriptor writes
+arrive on a reader thread. Use a thread-safe counter or post a message
+to the application queue. Writing to a captured stream from the sink can
+feed the output back into the guard.
+
+```cpp
+std::atomic<std::uint64_t> stderr_lines{0};
+avui::RuntimeSessionConfig options;
+options.capture_stdio = true;
+options.stdio_diagnostic_sink = [&](const avui::runtime::StdioCaptureRecord& line) {
+    if (line.stream == avui::runtime::StdioStream::Stderr) {
+        ++stderr_lines;
+    }
+};
+avui::RuntimeSession session(app, backend, pipeline, options);
+session.run();
+const auto records = session.stdio_diagnostics();
+const auto dropped = session.stdio_diagnostics_dropped();
+```
+
+Include `<atomic>`, `<cstdint>` and `<avui/runtime/session.hpp>` for this
+fragment. For the declarative C++ host, assign these options to
+`RuntimeHostConfig::session` before constructing the host. Python exposes
+`session.stdio_diagnostics`, `session.stdio_writes` and
+`session.stdio_diagnostics_dropped` as properties.
+
+Native records include a sequence, stream, origin, application ID and
+sanitized text. The default guard retains up to 256 records of 4,096 bytes
+each. A write can contain several lines and the descriptor reader may
+combine writes. Terminate diagnostics with a newline for live delivery.
+The descriptor reader flushes a short unterminated tail when the guard
+releases the pipe. The write counter and line count can differ. Keep
+credentials out of these streams. Removing terminal control sequences
+does not redact application data.
+
+During managed suspension AVUI releases the guard before handing over
+the terminal. The guard resumes when the backend reacquires it. Use this
+window for a child that intentionally needs the screen.
 
 ## REPL adapter plugins
 

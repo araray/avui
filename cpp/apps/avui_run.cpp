@@ -1007,9 +1007,11 @@ int run(const Options &options) {
   host_config.force_ascii = options.ascii;
   host_config.approval_trusted = trust == TrustStance::Trusted;
   host_config.agent_completions = &agent_completions;
-  // AVUI-PLG-026/027/028: the strict-stdio guard is installed by the
-  // runtime session while a non-headless backend owns the terminal; the
-  // headless paths carry the flag inertly (the runtime skips headless).
+  // Like the Python runner, retain stray writes while the live terminal
+  // is owned. Headless modes keep stdout available for their payload.
+#ifndef _WIN32
+  host_config.session.capture_stdio = !explain_layout && !render_once;
+#endif
   host_config.session.strict_stdio = options.strict_stdio;
   // The construction plan is moved into the host. Retain only inert metadata
   // required by a post-restoration fatal report.

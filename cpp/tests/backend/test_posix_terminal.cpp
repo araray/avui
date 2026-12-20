@@ -686,6 +686,83 @@ private:
     int err_;
 };
 
+AnsiVtBackend make_stdio_backend(PtyPair& pty, VirtualClock& clock, Application& app) {
+    AnsiVtBackend::Config config;
+    EnvHints env;
+    env.term = "xterm-256color";
+    env.lang = "C.UTF-8";
+    config.environment = env;
+    return AnsiVtBackend(
+        make_posix_terminal_transport_for_fds(pty.slave(), STDOUT_FILENO),
+        clock, [&app] { return app.next_sequence(); }, config);
+}
+
+TEST(PosixTerminalTransport, CaptureKeepsDiagnosticsOffScreenWithoutEscalation) {
+    ScopedTerm term("xterm-256color");
+    PtyPair pty(8, 3);
+    VirtualClock clock;
+    Application app("pty-capture", clock);
+    TestVtScreen screen(8, 3);
+    using Record = ::avui::runtime::StdioCaptureRecord;
+    std::promise<Record> first_record;
+    auto delivered = first_record.get_future();
+    std::vector<Record> retained;
+    std::string bytes;
+    bool wrote = false;
+    bool running = false;
+    bool released = false;
+    {
+        RedirectStdioToPty redirect(pty.slave());
+        auto backend = make_stdio_backend(pty, clock, app);
+        ::avui::render::FramePipeline pipeline(backend, clock);
+        RuntimeTextRoot root;
+        pipeline.mount_ref("root", &root);
+        RuntimeSessionConfig options;
+        options.capture_stdio = true;
+        options.stdio_diagnostic_sink = [&](const Record& record) {
+            if (record.sequence == 0) {
+                first_record.set_value(record);
+            }
+        };
+        RuntimeSession session(app, backend, pipeline, options);
+        session.start();
+        // The descriptor reader delivers complete lines while live and
+        // flushes the unterminated tail when restoration closes the pipe.
+        constexpr std::string_view stray = "UNROUTED\nPENDING";
+        wrote = ::write(STDERR_FILENO, stray.data(), stray.size()) ==
+                static_cast<ssize_t>(stray.size());
+        const bool received = delivered.wait_for(std::chrono::seconds(3)) ==
+                              std::future_status::ready;
+        pipeline.invalidate_all();
+        clock.advance_ms(50);
+        running = received && session.run_cycle().frame_committed &&
+                  session.stdio_capture_active() && app.state() == AppState::RUNNING;
+        bytes = drain_fd(pty.master());
+        (void)session.request_shutdown("done");
+        (void)session.run_cycle();
+        retained = session.stdio_diagnostics();
+        released = !session.stdio_capture_active() && session.stdio_writes() == 2 &&
+                   session.stdio_diagnostics_dropped() == 0;
+    }
+    ASSERT_TRUE(wrote);
+    ASSERT_TRUE(running);
+    EXPECT_TRUE(released);
+    EXPECT_EQ(app.state(), AppState::TERMINATED);
+    ASSERT_EQ(retained.size(), 2u);
+    EXPECT_EQ(retained.front().text, "UNROUTED");
+    EXPECT_EQ(retained.back().text, "PENDING");
+    EXPECT_EQ(retained.front().attribution, "pty-capture");
+    EXPECT_EQ(delivered.get().stream, ::avui::runtime::StdioStream::Stderr);
+    screen.feed(bytes);
+    EXPECT_EQ(screen.cell(0, 0), 'R');
+    const auto cleanup = drain_fd(pty.master());
+    EXPECT_EQ((bytes + cleanup).find("UNROUTED"), std::string::npos);
+    EXPECT_EQ((bytes + cleanup).find("PENDING"), std::string::npos);
+    screen.feed(cleanup);
+    EXPECT_FALSE(screen.alternate_screen());
+    EXPECT_TRUE(screen.cursor_visible());
+}
+
 TEST(PosixTerminalTransport, StrictStdioOwnFramesPassAndStrayWritesEscalate) {
     ScopedTerm term("xterm-256color");
     for (int descriptor : {STDOUT_FILENO, STDERR_FILENO}) {
@@ -704,14 +781,7 @@ TEST(PosixTerminalTransport, StrictStdioOwnFramesPassAndStrayWritesEscalate) {
         std::string code;
         {
             RedirectStdioToPty redirect(pty.slave());
-            AnsiVtBackend::Config config;
-            EnvHints env;
-            env.term = "xterm-256color";
-            env.lang = "C.UTF-8";
-            config.environment = env;
-            AnsiVtBackend backend(
-                make_posix_terminal_transport_for_fds(pty.slave(), STDOUT_FILENO),
-                clock, [&app] { return app.next_sequence(); }, config);
+            auto backend = make_stdio_backend(pty, clock, app);
             ::avui::render::FramePipeline pipeline(backend, clock);
             RuntimeTextRoot root;
             pipeline.mount_ref("root", &root);
