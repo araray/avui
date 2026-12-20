@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 import os
-from typing import Protocol
+from typing import Literal, Protocol, TypeAlias
 
 from avui.core import Point, Rect, Size
 from avui.input import InputNormalizer, NormalizerConfig
@@ -62,6 +62,14 @@ _ROLLBACK = (
     + b"\x1b[?7h\x1b[0m"
 )
 _CURSOR_SHOW = b"\x1b[?25h"
+
+# One pending frame op for the plain-text mirror: a clipped clear rect, or one
+# row's (row, placements) replay payload. The literal tag carries the
+# tag-to-payload relationship the replay loop narrows on.
+_FrameOp: TypeAlias = (
+    tuple[Literal["blank"], Rect]
+    | tuple[Literal["paint"], tuple[int, tuple[tuple[int, str, int], ...]]]
+)
 
 # Kitty progressive-enhancement flag bits (AVUI-BCK-016): 1 disambiguate
 # escape codes, 8 report all keys as escape codes, 16 report associated text.
@@ -432,7 +440,7 @@ class AnsiVtBackend(Backend):
         # frame before initialize() — and is rebuilt blank at the real
         # size there and at every resize settle.
         self._frame_grid: list[list[str]] = []
-        self._frame_ops: list[tuple[str, object]] = []
+        self._frame_ops: list[_FrameOp] = []
 
     def _next_sequence(self) -> int:
         self._local_sequence += 1
@@ -448,7 +456,9 @@ class AnsiVtBackend(Backend):
         grid = self._frame_grid
         for kind, payload in self._frame_ops:
             if kind == "blank":
-                clipped = payload  # Rect, clipped at record time
+                if not isinstance(payload, Rect):
+                    continue
+                clipped = payload  # clipped at record time
                 for row in range(clipped.top, clipped.bottom):
                     if not 0 <= row < len(grid):
                         continue
@@ -457,6 +467,8 @@ class AnsiVtBackend(Backend):
                         if column < len(line):
                             line[column] = " "
             else:  # "paint": (row, placements)
+                if not isinstance(payload, tuple):
+                    continue
                 row_index, placements = payload
                 if not 0 <= row_index < len(grid):
                     continue

@@ -825,7 +825,7 @@ class LazyTableModel(RecordModel):
                 f"lazy table {self.id!r}: key_at must return a non-null "
                 "finite JSON scalar"
             )
-        return cast(StableKey, key)
+        return key
 
     def has_find_key(self) -> bool:
         return self._find_key is not None
@@ -841,6 +841,8 @@ class LazyTableModel(RecordModel):
         return None
 
     def contains_key(self, key: object) -> bool:
+        if not isinstance(key, (bool, int, float, str)):
+            return False
         found = self.find_key(key)
         return found is not None and 0 <= found < self._row_count
 
@@ -1216,15 +1218,22 @@ class Table(DataWidget):
 
     @property
     def model(self) -> TableModel:
-        if self._lazy:
+        return self._eager_model
+
+    @property
+    def lazy_model(self) -> LazyTableModel | None:
+        model = self._model
+        return model if isinstance(model, LazyTableModel) else None
+
+    @property
+    def _eager_model(self) -> TableModel:
+        """The eager backing model; raises while :attr:`lazy_model` is set."""
+
+        if not isinstance(self._model, TableModel):
             raise WidgetError(
                 "table.model: table is backed by a lazy model"
             )
         return self._model
-
-    @property
-    def lazy_model(self) -> LazyTableModel | None:
-        return self._model if self._lazy else None
 
     @property
     def owns_model(self) -> bool:
@@ -1622,20 +1631,23 @@ class Table(DataWidget):
         return None
 
     def _model_dropped(self) -> int:
-        return 0 if self._lazy else self._model.buffer.dropped
+        return 0 if self._lazy else self._eager_model.buffer.dropped
 
     def _record_at(self, row: int) -> JsonValue:
-        if self._lazy:
-            return self._model.record_at(self._indices[row])
-        return self._model._record_ref(self._indices[row])
+        lazy = self.lazy_model
+        if lazy is not None:
+            return lazy.record_at(self._indices[row])
+        return self._eager_model._record_ref(self._indices[row])
 
     def _identity_at(self, row: int) -> _RowIdentity:
-        if self._lazy:
-            return self._model.key_at(self._indices[row])
-        buffered = self._model._buffered_ref(self._indices[row])
+        lazy = self.lazy_model
+        if lazy is not None:
+            return lazy.key_at(self._indices[row])
+        eager = self._eager_model
+        buffered = eager._buffered_ref(self._indices[row])
         record = buffered.record
         if isinstance(record, dict):
-            candidate = record.get(self._model.declared_key)
+            candidate = record.get(eager.declared_key)
             if type(candidate) in {bool, int, float, str} and not (
                 type(candidate) is float and not math.isfinite(candidate)
             ):
@@ -1643,8 +1655,9 @@ class Table(DataWidget):
         return _SequenceKey(buffered.seq)
 
     def _find_visible_identity(self, identity: _RowIdentity) -> int | None:
-        if self._lazy:
-            found = self._model.find_key(_identity_json(identity))
+        lazy = self.lazy_model
+        if lazy is not None:
+            found = lazy.find_key(_identity_json(identity))
             if found is not None and found < len(self._indices):
                 return found
             return None
@@ -1656,7 +1669,7 @@ class Table(DataWidget):
 
     def _contains_row_identity(self, identity: _RowIdentity) -> bool:
         if isinstance(identity, _SequenceKey):
-            return not self._lazy and self._model.buffer.contains_seq(
+            return not self._lazy and self._eager_model.buffer.contains_seq(
                 identity.sequence
             )
         return self._model.contains_key(identity)
@@ -2014,8 +2027,9 @@ class Table(DataWidget):
         return self.set_sort(next_sort, announce=True)
 
     def _compare_rows(self, left_index: int, right_index: int) -> int:
-        left = self._model._record_ref(left_index)
-        right = self._model._record_ref(right_index)
+        eager = self._eager_model
+        left = eager._record_ref(left_index)
+        right = eager._record_ref(right_index)
         for descriptor in self._sorting:
             first = (
                 left.get(descriptor.column, None) if isinstance(left, dict) else None
@@ -2156,9 +2170,10 @@ class Table(DataWidget):
             return False
 
         sorting = tuple(self._sorting)
+        eager = self._eager_model
         snapshot: list[_SortSnapshotRow] = []
         for row_index in self._indices:
-            record = self._model._record_ref(row_index)
+            record = eager._record_ref(row_index)
             values: list[object] = []
             for descriptor in sorting:
                 value = (
@@ -2267,9 +2282,10 @@ class Table(DataWidget):
                 "filtering is unavailable over a lazy row provider"
             )
         if not self._filter_error and filters:
-            for row in _uniform_sample(self._model.row_count, REGEX_PROBE_ROWS):
+            eager = self._eager_model
+            for row in _uniform_sample(eager.row_count, REGEX_PROBE_ROWS):
                 _matched, exceeded = self._row_matches(
-                    self._model._record_ref(row), filters
+                    eager._record_ref(row), filters
                 )
                 if exceeded:
                     self._filter_error = "pattern too slow; filter aborted"
@@ -2278,9 +2294,10 @@ class Table(DataWidget):
         if not self._filter_error:
             count = min(self._model.row_count, MAX_ROW_COUNT)
             if filters:
+                eager = self._eager_model
                 for index in range(count):
                     matched, exceeded = self._row_matches(
-                        self._model._record_ref(index), filters
+                        eager._record_ref(index), filters
                     )
                     if matched:
                         self._indices.append(index)
@@ -3797,34 +3814,40 @@ class Table(DataWidget):
         from avui.persistence.export import ExportDataset, ExportScope
 
         def dataset(scope: ExportScope) -> ExportDataset:
+            lazy = self.lazy_model
             if scope is ExportScope.WHAT_I_SEE:
-                return ExportDataset(
-                    tuple(
-                        deepcopy(
-                            self._model.record_at(index)
-                            if self._lazy
-                            else self._model._record_ref(index)
-                        )
+                if lazy is not None:
+                    records = tuple(
+                        deepcopy(lazy.record_at(index))
                         for index in self._indices
-                    ),
+                    )
+                else:
+                    records = tuple(
+                        deepcopy(self._eager_model._record_ref(index))
+                        for index in self._indices
+                    )
+                return ExportDataset(
+                    records,
                     tuple(
                         self._columns[index].key
                         for index in self._visible_column_indices()
                     ),
                 )
-            if self._lazy:
+            if lazy is not None:
                 # Export is an explicit user command: the full sweep
                 # materializes every logical row.
                 return ExportDataset(
                     tuple(
-                        deepcopy(self._model.record_at(index))
-                        for index in range(self._model.row_count)
+                        deepcopy(lazy.record_at(index))
+                        for index in range(lazy.row_count)
                     ),
-                    tuple(column.name for column in self._model.columns),
+                    tuple(column.name for column in lazy.columns),
                 )
             return ExportDataset(
-                tuple(deepcopy(item.record) for item in self._model.rows),
-                tuple(column.name for column in self._model.columns),
+                tuple(
+                    deepcopy(item.record) for item in self._eager_model.rows
+                ),
+                tuple(column.name for column in self._eager_model.columns),
             )
 
         return self._export_controller.start(context, self.address, dataset)
@@ -4170,6 +4193,30 @@ class Table(DataWidget):
                 else f"{len(self._indices)} of {self._model.row_count} rows"
             ),
         }
+        lazy = self.lazy_model
+        if lazy is not None:
+            model_counters: dict[str, object] = {
+                "capacity": None,
+                "eviction": "none",
+                "dropped": 0,
+                "ingested": 0,
+                "summarized": 0,
+                "malformed": 0,
+                "key_collisions": 0,
+                "materialized": lazy.materialized_total,
+            }
+        else:
+            eager = self._eager_model
+            model_counters = {
+                "capacity": eager.buffer.capacity,
+                "eviction": eager.buffer.policy.value,
+                "dropped": eager.buffer.dropped,
+                "ingested": eager.buffer.ingested,
+                "summarized": eager.buffer.summarized,
+                "malformed": eager.malformed_count,
+                "key_collisions": eager.key_collisions,
+            }
+
         output["table"] = {
             "model": self._model.id,
             "row_key": self._model.declared_key,
@@ -4199,28 +4246,7 @@ class Table(DataWidget):
             "renderer_configuration_error": self._renderer_configuration_error,
             "pin_columns": self._pin_columns.get(),
             "show_counts": self._show_counts.get(),
-            "model_counters": (
-                {
-                    "capacity": None,
-                    "eviction": "none",
-                    "dropped": 0,
-                    "ingested": 0,
-                    "summarized": 0,
-                    "malformed": 0,
-                    "key_collisions": 0,
-                    "materialized": self._model.materialized_total,
-                }
-                if self._lazy
-                else {
-                    "capacity": self._model.buffer.capacity,
-                    "eviction": self._model.buffer.policy.value,
-                    "dropped": self._model.buffer.dropped,
-                    "ingested": self._model.buffer.ingested,
-                    "summarized": self._model.buffer.summarized,
-                    "malformed": self._model.malformed_count,
-                    "key_collisions": self._model.key_collisions,
-                }
-            ),
+            "model_counters": model_counters,
             "row_renderer": self._row_renderer.get(),
             "extra_cells": self._extra_cells.get(),
             "cursor_key": self.cursor_identity,

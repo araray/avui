@@ -25,7 +25,7 @@ def _label(item: dict[str, Any]) -> str:
 
 def _percent(item: dict[str, Any]) -> int:
     value = item.get("value")
-    if type(value) not in (int, float) or not 0 <= value <= 100:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100:
         raise ValueError("expected a numeric percentage between 0 and 100")
     return floor(value + 0.5)
 
