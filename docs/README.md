@@ -8,6 +8,7 @@
 
 | I want to… | Follow this route | Where to see the result |
 |---|---|---|
+| Run a screen entirely from YAML | [Three illustrated applications](guides/yaml-gallery.md) → [select by tag](guides/yaml-gallery.md#select-widgets-by-tag) | [Farol](assets/screens/farol.png) · [35 standalone YAML files](demos/yaml/) |
 | Build a first application | [Install](guides/getting-started.md) → [change a binding](guides/recipes.md) → [run and inspect](guides/usage.md) | [hello.yaml](../examples/hello.yaml) |
 | Learn the controls one by one | [Component manual](reference/components.md) → [properties by type](reference/widget-reference.md) → [keyboard and focus](guides/keyboard-input.md) | [Python and C++ specimen programs](../examples/components/) |
 | Build a dashboard | [Data sources](reference/data-reference.md) → [configuration](reference/config-reference.md) → [commands](reference/command-reference.md) | [Morning briefing](../examples/declarative/morning_briefing.yaml) |

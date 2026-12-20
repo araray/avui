@@ -22,7 +22,25 @@ surfaces and a headless backend for deterministic tests.
 [Play all three](examples/sul/README.md) in either language. These scenes
 draw their own artwork with foreground and background colors in half-block
 cells. For built-in controls, browse the [component manual](docs/reference/components.md).
-Each entry pairs a captured widget with working Python and C++ code.
+Each entry has Python, C++ and YAML tabs in the [offline edition](docs/reference/components.html).
+
+## Run a screen from YAML
+
+[![Farol, live Linux readings beside the Guaíba sunset](docs/assets/screens/farol.png)](docs/guides/yaml-gallery.md)
+
+[Farol](examples/declarative/farol.yaml) draws the waterfront and updates
+its controls with three Bash programs. Inspect the file before granting
+trust. Use the installed CLI or substitute `build/cpp/avui-run`.
+
+```sh
+avui explain-layout examples/declarative/farol.yaml --widget '.meter'
+avui run examples/declarative/farol.yaml --trust trusted --theme sul --colors truecolor --no-persist
+```
+
+Use a 100 × 28 UTF-8 terminal on Linux and press F10 to quit. The
+[YAML gallery](docs/guides/yaml-gallery.md) also has an interactive ferry
+ticket, a mixtape editor and a guide to using tags for styling, layout
+queries and shortcuts.
 
 ## Quick start
 

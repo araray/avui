@@ -1,5 +1,28 @@
 # Frames you can reproduce
 
+## Launch from a YAML file
+
+[![Farol reads Linux counters into a table and three gauges](../assets/screens/farol.png)](yaml-gallery.md)
+
+Read the [Farol source](../../examples/declarative/farol.yaml) before
+granting trust. In a Linux terminal, run the commands below with the
+installed `avui` or replace it with `build/cpp/avui-run`.
+
+```sh
+avui explain-layout examples/declarative/farol.yaml --widget '.meter.lago'
+avui run examples/declarative/farol.yaml --trust trusted --theme sul --colors truecolor --no-persist
+```
+
+| [Travessia · cross the Guaíba](../../examples/declarative/studio/travessia.yaml) | [Disco · edit a mixtape](../../examples/declarative/studio/disco.yaml) |
+|---|---|
+| [![A boat crosses to the moonlit shore](../assets/animation/travessia.gif)](yaml-gallery.md#travessia--a-focused-shortcut-across-two-views) | [![Shuffle, crossfade and dedication edits](../assets/animation/disco.gif)](yaml-gallery.md#disco--target-a-control-without-moving-focus) |
+
+Follow the [YAML walkthrough](yaml-gallery.md) for the data path, tag
+queries and keyboard checks. The [component book](../reference/components.html)
+has a downloadable YAML screen and a first-frame preview for each widget.
+
+## Draw a custom scene
+
 [![A cheerful capivara and a bergamota in Pampa](../assets/screens/pampa.png)](../../examples/sul/README.md)
 
 ## Play the Sul collection

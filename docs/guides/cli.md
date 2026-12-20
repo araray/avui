@@ -127,6 +127,13 @@ document.
 
 ### `avui explain-layout CONFIG [--widget SELECTOR]`
 
+Try `avui explain-layout examples/declarative/farol.yaml --widget '.meter'`.
+This selects the CPU, RAM and disk gauges. Ancestors remain in the
+output to explain the layout. Filter JSON on `selected: true` to
+count just the matches. The report covers the first view. See the
+[selector examples](yaml-gallery.md#select-widgets-by-tag) for compound
+and descendant queries.
+
 Emit the layout derivation: per-widget requested constraint, measured
 size, arranged geometry, overflow decision, and provenance, for the whole
 tree or one selector. `--format json` emits schema

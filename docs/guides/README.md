@@ -21,6 +21,7 @@ show how to compare a new frame with the published page.
 
 | Guide | Contents |
 |---|---|
+| [YAML gallery](yaml-gallery.md) | Launch a Linux dashboard, cross the Guaíba, edit a mixtape and address controls by tag or ID |
 | [Architecture](architecture.md) | Follow one input and a provider sample through the implementation, with a map of code ownership |
 | [Gallery](gallery.md) | Three interactive pixel-art scenes, the waterfront, captured example frames and animations |
 | [Recipes](recipes.md) | Change a binding, diagnose an empty view, test an off-thread update and compare engines |

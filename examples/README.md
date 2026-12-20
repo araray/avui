@@ -34,8 +34,17 @@ changing the layout. For a single component, compare
 
 ## Declarative gallery
 
+[![Live instrument gauges around the Guaíba at sunset](../docs/assets/screens/farol.png)](../docs/guides/yaml-gallery.md)
+
+For a guided tour, follow [three screens built entirely in YAML](../docs/guides/yaml-gallery.md).
+The [one-widget screens](../docs/demos/yaml/) include their model fixtures
+and a shared `.sample` tag for layout inspection.
+
 | File | Live command sources | Composition demonstrated |
 |---|---|---|
+| [Farol](declarative/farol.yaml) | Bash, Linux procfs, GNU `df`, `free`, `ps` and `awk` | Three live gauges, a process table and a sunset built with labels |
+| [Travessia](declarative/studio/travessia.yaml) | Local state only | Two views, a targeted form command and a shortcut conditional on focused tags |
+| [Disco](declarative/studio/disco.yaml) | Local state only | A record sleeve, controls addressed by ID and a themed preview |
 | [`hello.yaml`](hello.yaml) | static provider | Stack + two labels + Button |
 | [`declarative/process_monitor.yaml`](declarative/process_monitor.yaml) | `ps`, `/proc/meminfo` reader, `who` | Dock + Split + Stack; process Table, memory ProgressBar, session ListView |
 | [`declarative/disk_usage.yaml`](declarative/disk_usage.yaml) | `df`, `du`, `findmnt`, `statvfs` reader | Nested splits; two Tables, mount ListView, filesystem ProgressBar |
@@ -45,8 +54,7 @@ changing the layout. For a single component, compare
 | [`declarative/live_stream.yaml`](declarative/live_stream.yaml) | three concurrent finite Python JSONL streams | Nested splits; append/upsert Tables, stream TextView, ProgressBar, provider fan-out |
 | [`declarative/morning_briefing.yaml`](declarative/morning_briefing.yaml) | `date`, `cal`, `uptime`, `who`, `free -b`, `/proc/meminfo` reader, `statvfs` reader | Dock + Split + Stack; today/sessions/memory Tables, calendar ListView, memory + disk ProgressBars, uptime Label binding |
 
-These are deliberately composed dashboards rather than one-provider widget
-samples. Every declarative gallery application has at least three independent
+The command dashboards in `declarative/*.yaml` have at least three independent
 command providers, at least two provider-backed data surfaces, bounded command
 execution and queues, and a nested layout. Together they exercise replace,
 append, and upsert model merges; one-to-many provider fan-out; scalar path
@@ -60,10 +68,12 @@ build/cpp/avui-run run examples/hello.yaml --render-once
 ```
 
 Command providers are executable application content, so gallery dashboards
-need an explicit trusted grant. Each example uses an argv array rather than a
-shell command and keeps output/queues bounded:
+need an explicit trusted grant. Inspect the argv arrays first. Farol
+explicitly invokes Bash even though the provider wrapper sets `shell: false`.
+The following commands start live sessions.
 
 ```sh
+build/cpp/avui-run run examples/declarative/farol.yaml --trust trusted --theme sul --colors truecolor --no-persist
 build/cpp/avui-run run examples/declarative/process_monitor.yaml --trust trusted
 build/cpp/avui-run run examples/declarative/live_stream.yaml --trust trusted
 ```

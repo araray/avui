@@ -38,8 +38,14 @@ explains the capture and animation settings.
 | Reduce a failure to one boundary | [trouble.svg](diagrams/trouble.svg) | [PNG](diagrams/trouble.png) |
 | A widget receives its rectangle | [widget.svg](diagrams/widget.svg) | [PNG](diagrams/widget.png) |
 | Returning from a worker | [worker.svg](diagrams/worker.svg) | [PNG](diagrams/worker.png) |
+| Selecting and updating YAML controls | [yaml.svg](diagrams/yaml.svg) | [PNG](diagrams/yaml.png) |
 
 ## Reusable frames
+
+The [YAML applications](../guides/yaml-gallery.md) use live CLI output.
+[Farol](screens/farol.png) shows local Linux telemetry.
+[Travessia](animation/travessia.gif) and [Disco](animation/disco.gif)
+animate actual keyboard interactions.
 
 The controls in [widgets/](widgets/) are cropped vertically at the first
 and last nonblank rows. Their retained horizontal space is useful for

@@ -6,6 +6,10 @@ Start with the [hello application](../../examples/hello.yaml) and
 the [CLI manual](cli.md). Commands assume the repository root and a
 Python environment containing `avui`.
 
+For a complete screen built with configuration alone, use the
+[YAML gallery](yaml-gallery.md). It follows a Linux measurement through
+a provider, binding and gauge, then uses tags to find the gauge again.
+
 ## Running declarative applications
 
 The unit of deployment for the runners is one `avui.app/v1` document
