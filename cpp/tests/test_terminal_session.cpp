@@ -125,14 +125,17 @@ TEST(TerminalSession, DuplicateAcquisitionIsStructuredError) {
     avui::Runtime runtime(fixture.options);
     avui::TerminalSession first(runtime, fixture.terminal_options());
 
-    try {
-        avui::TerminalSession second(runtime, fixture.terminal_options());
-        FAIL() << "second acquisition must throw";
-    } catch (const Error& error) {
-        EXPECT_EQ(error.code(), "terminal.already_acquired");
-        EXPECT_EQ(error.category(), ErrorCategory::Runtime);
-        EXPECT_TRUE(error.retry_safe());
-        EXPECT_EQ(error.context().at("reason"), "runtime_terminal_acquired");
+    // AVUI-PLG-025. Repeat the refusal before inspecting the live state.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            avui::TerminalSession second(runtime, fixture.terminal_options());
+            FAIL() << "second acquisition must throw";
+        } catch (const Error& error) {
+            EXPECT_EQ(error.code(), "terminal.already_acquired");
+            EXPECT_EQ(error.category(), ErrorCategory::Runtime);
+            EXPECT_TRUE(error.retry_safe());
+            EXPECT_EQ(error.context().at("reason"), "runtime_terminal_acquired");
+        }
     }
     // The active session is untouched: no abort, no corruption, still usable.
     EXPECT_TRUE(first.acquired());
@@ -285,12 +288,15 @@ TEST(TerminalSession, HostDrivenResizeSettlesAndReports) {
 
     // A refusing backend declines host-driven resize structurally.
     fixture.backend.refuse_resize = true;
-    try {
-        (void)terminal.resize(avui::Size{80, 24});
-        FAIL() << "refused resize must throw";
-    } catch (const Error& error) {
-        EXPECT_EQ(error.code(), "terminal.resize_unsupported");
-        EXPECT_TRUE(error.retry_safe());
+    // AVUI-PLG-025. Repeat the refusal before inspecting the live state.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            (void)terminal.resize(avui::Size{80, 24});
+            FAIL() << "refused resize must throw";
+        } catch (const Error& error) {
+            EXPECT_EQ(error.code(), "terminal.resize_unsupported");
+            EXPECT_TRUE(error.retry_safe());
+        }
     }
     EXPECT_EQ(fixture.backend.size().width, 100); // size unchanged
 

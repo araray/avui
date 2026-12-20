@@ -134,20 +134,23 @@ TEST(TimerFacade, PerScopeCapRefusesWithTypedErrorAndCounters) {
     EXPECT_EQ(f.facade.pending_count(), 256u);
     EXPECT_EQ(f.facade.overflow_count(), 0u);
 
-    try {
-        (void)f.facade.call_every(10, [] {}, &scope);
-        ADD_FAILURE() << "expected TimerScopeCapacityError";
-    } catch (const avui::TimerScopeCapacityError& error) {
-        EXPECT_EQ(std::string(error.code()),
-                  "runtime.timer_scope_capacity_exhausted");
-        EXPECT_TRUE(error.retry_safe());
-        EXPECT_EQ(error.context().at("scope").get<std::string>(),
-                  scope.name());
-        EXPECT_EQ(error.context().at("pending"), 256);
-        EXPECT_EQ(error.context().at("ceiling"), 256);
+    // AVUI-PLG-025. Repeat the refusal before inspecting the live state.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            (void)f.facade.call_every(10, [] {}, &scope);
+            ADD_FAILURE() << "expected TimerScopeCapacityError";
+        } catch (const avui::TimerScopeCapacityError& error) {
+            EXPECT_EQ(std::string(error.code()),
+                      "runtime.timer_scope_capacity_exhausted");
+            EXPECT_TRUE(error.retry_safe());
+            EXPECT_EQ(error.context().at("scope").get<std::string>(),
+                      scope.name());
+            EXPECT_EQ(error.context().at("pending"), 256);
+            EXPECT_EQ(error.context().at("ceiling"), 256);
+        }
     }
-    EXPECT_EQ(f.facade.overflow_count(), 1u);
-    EXPECT_EQ(f.facade.scope_overflow_count(&scope), 1u);
+    EXPECT_EQ(f.facade.overflow_count(), 2u);
+    EXPECT_EQ(f.facade.scope_overflow_count(&scope), 2u);
     EXPECT_EQ(f.facade.pending_count(), 256u);
 
     // A second scope is unaffected; ceilings are per scope.
@@ -161,7 +164,7 @@ TEST(TimerFacade, PerScopeCapRefusesWithTypedErrorAndCounters) {
     EXPECT_EQ(f.facade.scope_pending(&scope), 255u);
     (void)f.facade.call_every(10, [] {}, &scope);
     EXPECT_EQ(f.facade.scope_pending(&scope), 256u);
-    EXPECT_EQ(f.facade.overflow_count(), 1u);
+    EXPECT_EQ(f.facade.overflow_count(), 2u);
 }
 
 TEST(TimerFacade, ScopeTeardownJoinsEveryPendingTimer) {

@@ -780,13 +780,16 @@ TEST(EmbeddingRuntime, WorkerSaturationIsStructuredAndRetrySafe) {
     }
     // One running + one queued fills the bounded submission queue.
     (void)runtime.spawn_worker([] {});
-    try {
-        (void)runtime.spawn_worker([] {});
-        FAIL() << "saturated worker queue must throw";
-    } catch (const Error& error) {
-        EXPECT_EQ(error.code(), "runtime.worker_saturated");
-        EXPECT_EQ(error.category(), ErrorCategory::Runtime);
-        EXPECT_TRUE(error.retry_safe());
+    // AVUI-PLG-025. Repeat the refusal before inspecting the live state.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            (void)runtime.spawn_worker([] {});
+            ADD_FAILURE() << "saturated worker queue must throw";
+        } catch (const Error& error) {
+            EXPECT_EQ(error.code(), "runtime.worker_saturated");
+            EXPECT_EQ(error.category(), ErrorCategory::Runtime);
+            EXPECT_TRUE(error.retry_safe());
+        }
     }
     {
         std::lock_guard<std::mutex> lock(gate_mutex);

@@ -280,24 +280,27 @@ TEST(Transition, CapacityRefusesWithTypedErrorAndCounters) {
     EXPECT_EQ(f.engine.active_count(), 64u);
     EXPECT_EQ(f.engine.overflow_count(), 0u);
 
-    try {
-        (void)f.engine.start(spec);
-        ADD_FAILURE() << "expected TransitionCapacityError";
-    } catch (const avui::TransitionCapacityError& error) {
-        EXPECT_EQ(std::string(error.code()),
-                  "runtime.transition_capacity_exhausted");
-        EXPECT_TRUE(error.retry_safe());
-        EXPECT_EQ(error.context().at("active"), 64);
-        EXPECT_EQ(error.context().at("ceiling"), 64);
+    // AVUI-PLG-025. Repeat the refusal before inspecting the live state.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            (void)f.engine.start(spec);
+            ADD_FAILURE() << "expected TransitionCapacityError";
+        } catch (const avui::TransitionCapacityError& error) {
+            EXPECT_EQ(std::string(error.code()),
+                      "runtime.transition_capacity_exhausted");
+            EXPECT_TRUE(error.retry_safe());
+            EXPECT_EQ(error.context().at("active"), 64);
+            EXPECT_EQ(error.context().at("ceiling"), 64);
+        }
     }
-    EXPECT_EQ(f.engine.overflow_count(), 1u);
+    EXPECT_EQ(f.engine.overflow_count(), 2u);
     EXPECT_EQ(f.engine.active_count(), 64u);
 
     handles.front().cancel();
     EXPECT_EQ(f.engine.active_count(), 63u);
     (void)f.engine.start(spec);
     EXPECT_EQ(f.engine.active_count(), 64u);
-    EXPECT_EQ(f.engine.overflow_count(), 1u);
+    EXPECT_EQ(f.engine.overflow_count(), 2u);
 }
 
 TEST(Transition, ScopeTeardownFinishesSilently) {

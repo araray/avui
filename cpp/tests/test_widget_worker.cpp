@@ -642,18 +642,18 @@ TEST(WidgetWorker, ObserverBoundIsClosedWithTypedError) {
         tokens.push_back(facility.add_worker_observer(noop_observer));
     }
     ASSERT_EQ(tokens.size(), kMaxWorkerObservers);
-    bool threw = false;
-    std::string code;
-    try {
-        (void)facility.add_worker_observer(noop_observer);
-    } catch (const Error& error) {
-        threw = true;
-        code = error.code();
+    // AVUI-PLG-025. Rejected subscriptions must consume no ID or slot.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            (void)facility.add_worker_observer(noop_observer);
+            ADD_FAILURE() << "observer limit must reject the registration";
+        } catch (const Error& error) {
+            EXPECT_EQ(error.code(), "runtime.worker_observer_capacity_exhausted");
+            EXPECT_TRUE(error.retry_safe());
+        }
     }
-    EXPECT_TRUE(threw);
-    EXPECT_EQ(code, "runtime.worker_observer_capacity_exhausted");
     EXPECT_TRUE(facility.remove_worker_observer(tokens[0]));
-    EXPECT_GT(facility.add_worker_observer(noop_observer), 0);
+    EXPECT_EQ(facility.add_worker_observer(noop_observer), tokens.back() + 1);
     EXPECT_FALSE(facility.remove_worker_observer(tokens[0]));
     EXPECT_FALSE(facility.remove_worker_observer(0));
     facility.close();
@@ -989,21 +989,18 @@ TEST(WidgetWorker, ProgressObserversAreBoundedAndRemovable) {
         tokens.push_back(facility.add_progress_observer(noop_observer));
     }
     ASSERT_EQ(tokens.size(), kMaxWorkerObservers);
-    bool threw = false;
-    std::string code;
-    bool retry_safe = false;
-    try {
-        (void)facility.add_progress_observer(noop_observer);
-    } catch (const Error& error) {
-        threw = true;
-        code = error.code();
-        retry_safe = error.retry_safe();
+    // AVUI-PLG-025. Rejected subscriptions must consume no ID or slot.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            (void)facility.add_progress_observer(noop_observer);
+            ADD_FAILURE() << "observer limit must reject the registration";
+        } catch (const Error& error) {
+            EXPECT_EQ(error.code(), "runtime.worker_observer_capacity_exhausted");
+            EXPECT_TRUE(error.retry_safe());
+        }
     }
-    EXPECT_TRUE(threw);
-    EXPECT_EQ(code, "runtime.worker_observer_capacity_exhausted");
-    EXPECT_TRUE(retry_safe);
     EXPECT_TRUE(facility.remove_progress_observer(tokens[0]));
-    EXPECT_GT(facility.add_progress_observer(noop_observer), 0);
+    EXPECT_EQ(facility.add_progress_observer(noop_observer), tokens.back() + 1);
     EXPECT_FALSE(facility.remove_progress_observer(tokens[0]));
     EXPECT_FALSE(facility.remove_progress_observer(0));
     EXPECT_FALSE(facility.remove_progress_observer(999'999));
