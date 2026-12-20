@@ -203,6 +203,14 @@ digest, the application identity and the key under `protocol`.
 Duplicate session IDs fail at capture. Earlier recordings with no
 protocol section still load.
 
+When exchanging recordings, upgrade readers first. Current writers keep
+the `integrity` object and replace its digest with `sha256:` followed by
+64 zeros while hashing the canonical document. Both readers also accept
+older v1 files that omitted that object from the calculation. Readers
+that only implement the older rule will reject a new recording. This
+applies to the application envelope. Embedded protocol sessions keep
+their independent verification rules.
+
 Use [the complete replay example](../../python/tests/test_control_protocol_recording.py)
 for the imports and the fresh dispatcher hooks. Ordinary display replay
 validates the embedded data. Replaying an agent conversation requires

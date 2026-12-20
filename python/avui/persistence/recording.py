@@ -121,9 +121,14 @@ def configuration_digest(configuration: object) -> str:
     return f"sha256:{sha256(_canonical_bytes(selected)).hexdigest()}"
 
 
-def _digest_document(document: Mapping[str, object]) -> str:
+def _digest_document(document: Mapping[str, object], *, legacy: bool = False) -> str:
     selected = dict(document)
-    selected.pop("integrity", None)
+    if legacy:
+        # Early v1 writers excluded this whole member. Read those files only
+        # after validating the algorithm and the exact shape of the member.
+        selected.pop("integrity")
+    else:
+        selected["integrity"] = {"algorithm": "sha256", "digest": "sha256:" + "0" * 64}
     return f"sha256:{sha256(_canonical_bytes(selected)).hexdigest()}"
 
 
@@ -833,7 +838,7 @@ def decode_recording(payload: bytes, *, path: Path | None = None) -> LoadedRecor
     digest = integrity["digest"]
     if not isinstance(digest, str) or _DIGEST.fullmatch(digest) is None:
         raise RecordingError("recording integrity digest is invalid")
-    if digest != _digest_document(document):
+    if digest != _digest_document(document) and digest != _digest_document(document, legacy=True):
         raise RecordingError("recording integrity digest does not match its content")
 
     header, wall_clock_observed = _validate_header(document["header"])

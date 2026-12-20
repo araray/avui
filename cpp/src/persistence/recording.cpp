@@ -163,15 +163,19 @@ bool digest_well_formed(const std::string &value) {
   });
 }
 
-std::string digest_of(const nlohmann::json &document) {
-  // Python parity: the integrity digest commits to the canonical bytes of
-  // the whole document with the top-level `integrity` member removed.
+std::string zeroed_digest() { return "sha256:" + std::string(64, '0'); }
+
+std::string digest_of(const nlohmann::json &document, bool legacy = false) {
   nlohmann::json selected = document;
-  selected.erase("integrity");
+  if (legacy) {
+    // Early v1 recordings excluded this whole member. The decoder checks
+    // its exact shape and algorithm before trying this compatibility path.
+    selected.erase("integrity");
+  } else {
+    selected["integrity"]["digest"] = zeroed_digest();
+  }
   return sha256_digest(canonical_bytes(selected));
 }
-
-std::string zeroed_digest() { return "sha256:" + std::string(64, '0'); }
 
 nlohmann::json validated_header(nlohmann::json value) {
   require_object(value, "header");
@@ -779,7 +783,8 @@ LoadedRecording decode_recording(std::string_view payload,
   }
   const std::string declared_digest =
       integrity["digest"].get_ref<const std::string &>();
-  if (declared_digest != digest_of(document)) {
+  if (declared_digest != digest_of(document) &&
+      declared_digest != digest_of(document, /*legacy=*/true)) {
     fail(RecordingErrorCode::IntegrityMismatch,
          "recording integrity digest does not match its content");
   }

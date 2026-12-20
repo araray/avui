@@ -166,8 +166,8 @@ void populate_recorder(ApplicationRecorder &recorder) {
   ASSERT_TRUE(recorder.capture_frame(100, make_frame(3, "AVUI record corpus")));
 }
 
-// Rebuilds a recording document with a fresh integrity digest after test
-// edits (the digest commits to the canonical bytes minus `integrity`).
+// Rebuild an early v1 envelope after test edits. The compatibility reader
+// still has to apply every semantic check to these files.
 std::string resealed(const nlohmann::json &document) {
   nlohmann::json edited = document;
   nlohmann::json integrity = edited["integrity"];
@@ -430,9 +430,10 @@ TEST(RecordingRoundTrip, CanonicalBytesAreDeterministic) {
   EXPECT_EQ(digest.substr(0, 7), "sha256:");
   EXPECT_EQ(digest, recording_configuration_digest([&] {
               nlohmann::json selected = document;
-              selected.erase("integrity");
+              selected["integrity"]["digest"] = "sha256:" + std::string(64, '0');
               return selected;
             }()));
+  EXPECT_NO_THROW(decode_recording(resealed(document), std::nullopt));
 }
 
 TEST(RecordingRoundTrip, SequenceGapsArePreserved) {

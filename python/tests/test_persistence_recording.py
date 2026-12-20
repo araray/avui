@@ -256,7 +256,23 @@ def semantic_document(*, text: str = "Recorded readout") -> dict[str, JsonValue]
     return SemanticTree(tree).snapshot()
 
 
+def test_integrity_covers_algorithm_and_accepts_legacy_v1(tmp_path: Path) -> None:
+    path = tmp_path / "digest.record"
+    populated_recorder().finalize(path)
+    document = json.loads(path.read_bytes())
+    actual = document["integrity"]["digest"]
+    document["integrity"]["digest"] = "sha256:" + "0" * 64
+    canonical = json.dumps(
+        document, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    assert actual == "sha256:" + sha256(canonical).hexdigest()
+    legacy = decode_recording(_resign(document))
+    assert legacy.integrity_digest != actual
+    assert legacy.display == load_recording(path).display
+
+
 def _resign(document: dict[str, object]) -> bytes:
+    """Exercise the legacy v1 reader with modified application envelopes."""
     envelope = dict(document)
     envelope.pop("integrity")
     canonical = json.dumps(
