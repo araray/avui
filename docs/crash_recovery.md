@@ -16,13 +16,21 @@ reports.
 
 ## Restoring a terminal left in a bad state
 
-Restoration is the runner's highest-priority obligation and runs before any
-error summary or crash-report pointer is printed. Fallback layers cover what
-in-process restoration cannot reach: an emergency handler restores the
-terminal when a fatal signal or termination signal ends the process, and a
-watchdog abandons a teardown that never returns. If the terminal is still
-left raw, in an alternate screen, or without echo — for example after a
-`SIGKILL` or a power loss — the explicit reset path repairs it:
+On an ordinary failure the native runner tears down the host and restores
+the terminal before printing diagnostics. Its watchdog bounds that teardown.
+The runner disarms it before writing the report, so a slow filesystem or
+a blocked stderr pipe cannot turn a completed restoration into a watchdog
+exit.
+
+On POSIX the runner duplicates the terminal output descriptor before
+capture redirects stdout. The emergency signal handler writes the display
+reset sequence to that saved descriptor even when an application has
+`--strict-stdio` enabled. A `SIGTERM` during a live screen returns status
+143. This path performs a best-effort screen reset. It cannot promise
+orderly cleanup, restored input settings or a crash report.
+
+If the terminal remains in raw mode, in the alternate screen or without
+echo after an abrupt exit, run the reset command in the affected terminal.
 
 ```console
 avui-run reset-terminal

@@ -333,7 +333,7 @@ std::string read_until(int fd, std::string_view marker,
 // real terminal, a SIGTERM that no orderly path will process arrives, and the
 // handler restores the terminal and exits with the conventional 128+signal
 // status before the process dies.
-TEST(EmergencyRestore, ShippedRunnerRestoresTerminalOnTermination) {
+void check_runner_termination(bool strict) {
   std::error_code make_error;
   const std::filesystem::path directory =
       std::filesystem::temp_directory_path() /
@@ -392,27 +392,60 @@ TEST(EmergencyRestore, ShippedRunnerRestoresTerminalOnTermination) {
     (void)::dup2(pty.slave(), 2);
     ::setenv("TERM", "xterm-256color", 1);
     ::execl(AVUI_RUNNER_BINARY, AVUI_RUNNER_BINARY, "run", config.c_str(),
-            "--trust", "trusted", static_cast<char *>(nullptr));
+            "--trust", "trusted", "--no-persist",
+            strict ? "--strict-stdio" : nullptr, static_cast<char *>(nullptr));
     ::_exit(127);
   }
 
+  // The alternate-screen escape precedes stdio capture. Wait until the
+  // UI actually paints, so the signal always exercises redirected stdout.
   const std::string startup =
-      read_until(pty.master(), "\x1b[?1049h", std::chrono::seconds(20));
-  ASSERT_NE(startup.find("\x1b[?1049h"), std::string::npos)
-      << "the runner never entered the alternate screen; captured output: "
-      << startup;
+      read_until(pty.master(), "Quit", std::chrono::seconds(20));
 
   ASSERT_EQ(::kill(pid, SIGTERM), 0);
   int status = -1;
   ASSERT_EQ(::waitpid(pid, &status, 0), pid);
   const std::string stream = startup + drain_master(pty.master());
 
+  EXPECT_NE(startup.find("\x1b[?1049h"), std::string::npos);
+  EXPECT_NE(startup.find("Quit"), std::string::npos) << startup;
   EXPECT_TRUE(WIFEXITED(status));
   EXPECT_EQ(WEXITSTATUS(status), 128 + SIGTERM);
   EXPECT_NE(stream.find("\x1b[?1049l"), std::string::npos);
   EXPECT_NE(stream.find("\x1b[?25h"), std::string::npos);
 
   std::filesystem::remove_all(directory, make_error);
+}
+
+TEST(EmergencyRestore, OwnsOneEmergencyChannelThroughRemoval) {
+  int channel[2];
+  ASSERT_EQ(::pipe(channel), 0);
+  ASSERT_EQ(::fcntl(channel[0], F_SETFL, O_NONBLOCK), 0);
+  EmergencyRestoreOptions options;
+  options.output_fd = channel[1];
+  EXPECT_TRUE(install_emergency_terminal_restore(options));
+  EXPECT_TRUE(install_emergency_terminal_restore(options));
+  EXPECT_NE(::fcntl(channel[1], F_GETFD), -1);
+  ::close(channel[1]);
+  char byte;
+  // The guard owns a duplicate, so the reader cannot observe EOF yet.
+  EXPECT_EQ(::read(channel[0], &byte, 1), -1);
+  EXPECT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK);
+  remove_emergency_terminal_restore();
+  EXPECT_EQ(::read(channel[0], &byte, 1), 0);
+  ::close(channel[0]);
+  // A stale descriptor must fail before changing any dispositions.
+  EXPECT_FALSE(install_emergency_terminal_restore(options));
+  EXPECT_FALSE(emergency_restore_installed());
+  remove_emergency_terminal_restore();
+}
+
+TEST(EmergencyRestore, ShippedRunnerRestoresTerminalOnTermination) {
+  check_runner_termination(false);
+}
+
+TEST(EmergencyRestore, StrictRunnerRestoresTerminalOnTermination) {
+  check_runner_termination(true);
 }
 #endif // AVUI_RUNNER_BINARY
 

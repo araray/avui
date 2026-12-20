@@ -39,7 +39,8 @@ inline constexpr int kEmergencyWatchdogExitCode = 70;
 inline constexpr std::chrono::milliseconds kEmergencyWatchdogGrace{10'000};
 
 struct EmergencyRestoreOptions {
-  // Descriptor the sequence is written to (normally the output terminal).
+  // Borrowed descriptor. POSIX installation holds its own close-on-exec
+  // duplicate so subsequent stdout redirection cannot steal the reset.
   int output_fd = -1;
   // Non-positive disables the watchdog entirely.
   std::chrono::milliseconds watchdog_grace = kEmergencyWatchdogGrace;
@@ -48,8 +49,8 @@ struct EmergencyRestoreOptions {
 // Installs the emergency restoration handlers for the fatal-signal set
 // (SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV), the termination set (SIGHUP,
 // SIGINT, SIGQUIT, SIGTERM), and the watchdog. Returns false when a handler
-// could not be installed; already-installed handlers stay installed and can
-// be removed with remove_emergency_terminal_restore().
+// or output descriptor could not be acquired. Failure rolls back every
+// installed handler and closes the owned descriptor.
 bool install_emergency_terminal_restore(const EmergencyRestoreOptions &options);
 
 // Restores the captured previous dispositions for every installed handler

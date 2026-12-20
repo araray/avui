@@ -7,6 +7,7 @@
 #ifdef _WIN32
 #include <io.h>
 #else
+#include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sys/time.h>
 #include <termios.h>
@@ -34,6 +35,24 @@ bool g_watchdog_installed = false;
 EmergencyRestoreOptions g_options;
 bool g_installed = false;
 volatile std::sig_atomic_t g_watchdog_armed = 0;
+
+// Called outside signal context on both partial installation and removal.
+// Restore the old handlers before releasing their emergency output channel.
+void release_emergency_handlers(std::size_t installed_count) {
+  if (g_watchdog_installed) {
+    (void)::sigaction(SIGALRM, &g_previous_watchdog, nullptr);
+    g_watchdog_installed = false;
+  }
+  while (installed_count > 0) {
+    --installed_count;
+    (void)::sigaction(kWatchedSignals[installed_count],
+                      &g_previous[installed_count], nullptr);
+  }
+  if (g_options.output_fd >= 0) {
+    (void)::close(g_options.output_fd);
+    g_options.output_fd = -1;
+  }
+}
 
 // The only signal-context work (AVUI-REL-013): one write(2) of constant
 // bytes to the descriptor captured at install time.
@@ -99,6 +118,14 @@ bool install_emergency_terminal_restore(
     remove_emergency_terminal_restore();
   }
   g_options = options;
+  // The stdio guard may subsequently redirect descriptor 1 to a pipe.
+  // Keep the original terminal open without leaking it to child programs.
+  if (options.output_fd >= 0) {
+    g_options.output_fd = ::fcntl(options.output_fd, F_DUPFD_CLOEXEC, 3);
+    if (g_options.output_fd < 0) {
+      return false;
+    }
+  }
 
   struct sigaction fatal_action{};
   fatal_action.sa_handler = fatal_signal_handler;
@@ -116,11 +143,13 @@ bool install_emergency_terminal_restore(
       terminate_action.sa_handler = termination_signal_handler;
       if (::sigaction(kWatchedSignals[i], &terminate_action, &g_previous[i]) <
           0) {
+        release_emergency_handlers(i);
         return false;
       }
       continue;
     }
     if (::sigaction(kWatchedSignals[i], &fatal_action, &g_previous[i]) < 0) {
+      release_emergency_handlers(i);
       return false;
     }
   }
@@ -130,6 +159,7 @@ bool install_emergency_terminal_restore(
     ::sigemptyset(&watchdog_action.sa_mask);
     watchdog_action.sa_flags = 0;
     if (::sigaction(SIGALRM, &watchdog_action, &g_previous_watchdog) < 0) {
+      release_emergency_handlers(kWatchedSignalCount);
       return false;
     }
     g_watchdog_installed = true;
@@ -143,13 +173,7 @@ void remove_emergency_terminal_restore() {
     return;
   }
   disarm_emergency_watchdog();
-  for (std::size_t i = 0; i < kWatchedSignalCount; ++i) {
-    (void)::sigaction(kWatchedSignals[i], &g_previous[i], nullptr);
-  }
-  if (g_watchdog_installed) {
-    (void)::sigaction(SIGALRM, &g_previous_watchdog, nullptr);
-    g_watchdog_installed = false;
-  }
+  release_emergency_handlers(kWatchedSignalCount);
   g_installed = false;
 }
 
