@@ -9,6 +9,8 @@
 #
 # Usage: stage-native.sh [--clean] [OUT_DIR]
 #   OUT_DIR defaults to bindings/.native (shared polyglot staging area).
+#   Every successful run writes $OUT/staging.stamp (revision + UTC
+#   moment) so callers can verify the staged trio's provenance (AV-09).
 #
 # Compile discipline: this host allows at most 4 concurrent compile jobs
 # machine-wide, enforced as two flock slots x --parallel 2 (the same slot
@@ -72,10 +74,10 @@ cmake --build "$BUILD" --parallel 2 --target avui_core avui_config
 # is confined to the manifest's C surface with a generated version script
 # (the same AVUI-CPP-007 discipline as cpp/tests/abi/run_tests.sh), so the
 # staged library exports pure C ABI symbols only.
-python3 - "$BUILD" <<'PYEOF'
+python3 - "$BUILD" "$ROOT/cpp/abi/avui_c_abi.json" <<'PYEOF'
 import json, sys
 build = sys.argv[1]
-manifest = json.load(open('cpp/abi/avui_c_abi.json'))
+manifest = json.load(open(sys.argv[2]))
 names = sorted(f['name'] for f in manifest['functions'])
 node = manifest['abi']['symbol_version_node']
 with open(f'{build}/avui_c.map', 'w') as fh:
@@ -97,5 +99,11 @@ g++ -std=c++17 -fPIC -shared -fvisibility=hidden -fvisibility-inlines-hidden \
     -Wl,-rpath,'$ORIGIN' -o "$OUT/libavui_c.so"
 
 cp -u "$BUILD/cpp/libavui_core.so" "$BUILD/cpp/libavui_config.so" "$OUT/"
+
+# Incremental compilation above includes uncommitted edits. The stamp
+# records the checked-out revision and time for the example harness.
+staged_rev="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
+printf 'revision=%s\nstaged=%s\n' \
+    "${staged_rev:-unknown}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT/staging.stamp"
 echo "staged: $OUT"
 ls -l "$OUT"/*.so

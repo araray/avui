@@ -9,7 +9,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 name="${1:?usage: run_one.sh <example-name>}"
 
-bash "$ROOT/bindings/scripts/stage-native.sh" >/dev/null
+if [[ "${AVUI_EXAMPLES_PRESTAGED:-0}" != 1 ]]; then
+    bash "$ROOT/bindings/scripts/stage-native.sh" >/dev/null
+fi
 
 mkdir -p "$HERE/.build"
 gcc -std=c11 -Wall -Wextra -Werror -I "$ROOT/cpp/include" \

@@ -13,6 +13,18 @@ use std::path::PathBuf;
 fn main() {
     println!("cargo:rerun-if-env-changed=AVUI_C_LIB_DIR");
 
+    // The polyglot fixture shares the same staged Linux facade as the
+    // other examples. Keep static linking as the default for consumers.
+    println!("cargo:rerun-if-env-changed=AVUI_C_SHARED_DIR");
+    if let Some(dir) = env::var_os("AVUI_C_SHARED_DIR").map(PathBuf::from) {
+        let library = dir.join("libavui_c.so");
+        assert!(library.is_file(), "missing staged {}", library.display());
+        println!("cargo:rerun-if-changed={}", library.display());
+        println!("cargo:rustc-link-search=native={}", dir.display());
+        println!("cargo:rustc-link-lib=dylib=avui_c");
+        return;
+    }
+
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let default_dir = manifest_dir.join("../target/native");
 
@@ -24,6 +36,7 @@ fn main() {
 
     match dir {
         Some(d) => {
+            println!("cargo:rerun-if-changed={}", d.join("libavui_c.a").display());
             println!("cargo:rustc-link-search=native={}", d.display());
             println!("cargo:rustc-link-lib=static=avui_c");
             let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();

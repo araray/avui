@@ -14,6 +14,16 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 name="${1:?usage: run_one.sh <example-name>}"
 
 cd "$HERE"
+
+# Some version managers parse diagnostics together with the path. Ask
+# under the portable C locale, then use the selected binary directly.
+if ! root="$(LC_ALL=C go env GOROOT)" || [[ -z "$root" || "$root" == *$'\n'* || ! -x "$root/bin/go" ]]; then
+    echo 'go-cgo: go env GOROOT did not return one valid toolchain path' >&2
+    exit 1
+fi
+export GOROOT="$root"
+"$root/bin/go" version >/dev/null
+
 mkdir -p ".build"
-go build -p 2 -o ".build/$name" "./examples/$name"
+"$root/bin/go" build -p 2 -o ".build/$name" "./examples/$name"
 exec "$HERE/.build/$name"
