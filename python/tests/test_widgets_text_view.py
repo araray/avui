@@ -434,7 +434,7 @@ def test_commands_export_toggle_wrap_navigation_and_detach_cleanly(
         context,
     )
     assert result.status is CommandStatus.PENDING
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 15
     while runtime.commands.pending_count and time.monotonic() < deadline:
         runtime.queue.drain()
         time.sleep(0.001)

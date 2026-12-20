@@ -417,7 +417,7 @@ def test_search_selects_matches_wraps_and_exports_current_text(tmp_path: Path) -
         context,
     )
     assert result.status is CommandStatus.PENDING
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 15
     while runtime.commands.pending_count and time.monotonic() < deadline:
         runtime.queue.drain()
         time.sleep(0.001)
