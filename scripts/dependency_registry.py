@@ -619,7 +619,7 @@ def generate_sbom(
             primary,
             version,
             CREATOR_ORGANIZATION,
-            SPDX_NO_ASSERTION,
+            "MIT",
             f"AVUI {'Python distribution' if artifact == 'python' else 'C++ source package'} "
             "(artifact version 0.0.0 until release qualification, ADR-0005).",
             None,

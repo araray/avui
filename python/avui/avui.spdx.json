@@ -17,8 +17,8 @@
       "copyrightText": "NOASSERTION",
       "downloadLocation": "NOASSERTION",
       "filesAnalyzed": false,
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "NOASSERTION",
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
       "name": "avui",
       "supplier": "Organization: AVUI project",
       "versionInfo": "0.0.0"

@@ -12,6 +12,7 @@ import json
 import subprocess
 import sys
 import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -118,3 +119,9 @@ def test_local_distribution_build_produces_sdist_and_pure_wheel(
     wheels = sorted(dist.glob("avui-*-py3-none-any.whl"))
     sdists = sorted(dist.glob("avui-*.tar.gz"))
     assert wheels and sdists
+    with zipfile.ZipFile(wheels[-1]) as wheel:
+        (license_file,) = (n for n in wheel.namelist() if n.endswith("/LICENSE"))
+        assert wheel.read(license_file) == (ROOT / "LICENSE").read_bytes()
+        sbom = json.loads(wheel.read("avui/avui.spdx.json"))
+        project = next(p for p in sbom["packages"] if p["name"] == "avui")
+        assert project["licenseDeclared"] == "MIT"

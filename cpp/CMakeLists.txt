@@ -799,6 +799,8 @@ if(AVUI_INSTALL)
             RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
 
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/avui")
     install(DIRECTORY include/avui
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
         PATTERN "config" EXCLUDE)

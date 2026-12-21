@@ -7,7 +7,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "avui"
 version = "0.0.0"
-description = "AVUI — a general-purpose terminal user interface framework (Python realization)"
+description = "Build terminal dashboards and agent consoles with Python or YAML"
+license = {file = "LICENSE"}
 requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -24,6 +25,11 @@ dependencies = [
     # Exact shared UCD used by the C++ generated tables (D-22, AVUI-TXT-001).
     "unicodedataplus==15.1.0",
 ]
+
+[project.urls]
+Homepage = "https://x-y.dev/projects/avui/"
+Documentation = "https://x-y.dev/projects/avui/start/"
+Repository = "https://github.com/araray/avui"
 
 [project.scripts]
 avui = "avui.cli:main"
