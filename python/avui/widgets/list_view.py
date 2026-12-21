@@ -1097,6 +1097,10 @@ class ListView(DataWidget):
     def _keep_cursor_visible(self) -> None:
         if not self._indices or self._cursor.key is None:
             return
+        # A preselected row has no viewport yet. Deferring the scroll to
+        # arrange avoids treating an unmounted list as a one-row window.
+        if not self.content_rect.size.height:
+            return
         viewport = max(
             1,
             self.content_rect.size.height

@@ -746,3 +746,12 @@ def test_empty_loading_and_model_teardown_are_distinct() -> None:
     # Explicit disposal detaches the model observer; an unmounted widget may
     # otherwise be remounted and must continue observing its model.
     assert view.visible_item_count == 0
+
+
+def test_preselection_preserves_rows_above_cursor_on_first_arrange() -> None:
+    view = ListView(WidgetConfig("picker"), model())
+    assert view.move_cursor(1)
+    view.arrange(Rect(Point(4, 2), Size(50, 12)))
+    assert view.visible_range.first == 0 and view.cursor_key == "b"
+    view.arrange(Rect(Point(4, 2), Size(50, 1)))
+    assert view.visible_range.first == 1 and view.cursor_key == "b"
