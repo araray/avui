@@ -562,3 +562,14 @@ def test_tree_factory_reaches_one_real_pipeline_frame_and_cleans_up() -> None:
     before = created.visible_node_count
     assert created.model.add_node({"id": "after", "label": "after"})
     assert created.visible_node_count == before
+
+
+def test_preselected_child_keeps_its_parent_visible_when_first_arranged() -> None:
+    model = TreeModel("nodes", "id")
+    add(model, "root", "root")
+    add(model, "child", "child", "root")
+    view = TreeView(WidgetConfig("roster"), model)
+    assert view.expand("root")
+    assert view.move_cursor(1)
+    assert "root" in paint_rows(view, Size(32, 3))[0]
+    assert view.cursor_key == "child"

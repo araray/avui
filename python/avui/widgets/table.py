@@ -2493,6 +2493,8 @@ class Table(DataWidget):
         )
 
     def _keep_cursor_visible(self) -> None:
+        if not self.content_rect.size.height:
+            return
         if not self._indices or self._cursor.identity is None:
             return
         viewport = max(1, self._rows_height() - self._marker_rows())

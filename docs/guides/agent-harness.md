@@ -113,3 +113,8 @@ assert result.theme is not None
 
 Apply the compiled result with `app.set_theme(result.theme)`. The header uses its projected line ID. A message containing a line that looks like a header remains message text. Explicit line decorations, highlighting, search and selection follow the ordinary `TextView` paint order. The projection forgets old header styles on eviction or reset. This behavior is specific to the Python widget.
 
+
+## Restore a selection before first layout
+
+An agent harness often creates an inspector with an existing selection. With the Python `ListView`, `TreeView` and `Table` you can load the model, select the intended row or child and mount the widget. Automatic cursor scrolling waits for a nonzero viewport. Previously a list that would have fit completely could start on its third row after preselection. The first actual arrangement now keeps the earlier rows in view when they fit. Later resizes still bring the cursor into view. Keep a stable item key in the host when the underlying results can reorder.
+

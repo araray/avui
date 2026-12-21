@@ -619,6 +619,8 @@ class TreeView(DataWidget):
         return key is not None and self.toggle(key)
 
     def _keep_cursor_visible(self) -> None:
+        if not self.content_rect.size.height:
+            return
         if not self._projection or self._cursor.key is None:
             return
         viewport = max(1, self.content_rect.size.height)

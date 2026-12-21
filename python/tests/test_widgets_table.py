@@ -1258,3 +1258,13 @@ def test_lazy_table_model_contract_rejects_merges_sort_and_filters() -> None:
     runtime.queue.drain()
     assert model.row_count == 10
     assert table.visible_row_count == 10
+
+
+def test_preselected_row_keeps_earlier_rows_visible_until_arrange() -> None:
+    source = TableModel("data", "id", (ColumnMeta("id"),))
+    assert source.apply_merge([{"id": "a"}, {"id": "b"}], MergePolicy.REPLACE).ok
+    table = Table(WidgetConfig("data"), source)
+    assert table.move_cursor(0, 1)
+    table.arrange(Rect(Point(), Size(42, 12)))
+    assert table.visible_range.first == 0
+    assert table.cursor_key == "b"
