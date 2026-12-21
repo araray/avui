@@ -2,14 +2,10 @@
 
 [![Which build is running?](../assets/diagrams/release.svg)](../assets/diagrams/release.png)
 
-AVUI builds and tests natively on Windows with two toolchains — Visual
-Studio 2026 (MSVC) and clang-cl — against [vcpkg](https://vcpkg.io)
-dependencies. The native suite runs at 99.8% on Windows (2222/2226; the
-remainder is one documented environmental family), and the Python suite
-at 99.5% on CPython 3.13.
-
-This guide records the verified setup, the test matrix, and the honest
-list of what still differs from the Linux hosts.
+Use Visual Studio or clang-cl with [vcpkg](https://vcpkg.io) for the
+native runner. Try the one-frame example below before opening an
+interactive screen. It separates a build or installation problem from a
+terminal acquisition problem.
 
 ## Toolchain
 
@@ -31,7 +27,7 @@ c:\dev\vcpkg\vcpkg.exe install nlohmann-json yaml-cpp --triplet x64-windows
 
 # 2. clone (byte-faithful checkout is enforced by .gitattributes; set this
 #    so a global core.autocrlf=true cannot corrupt corpora either way)
-git clone git@github.com:araray/avui.git c:\dev\avui
+git clone https://github.com/araray/avui.git c:\dev\avui
 git -C c:\dev\avui config core.autocrlf false
 
 # 3. configure + build (MSVC)
@@ -59,25 +55,14 @@ Interactive acquisition works through the tiered Windows backend
 (VT-preferred / ConPTY / legacy console); render-once, validation,
 `explain-layout`, and `doctor` are pipe-safe exactly as on Linux.
 
-## The test matrix and what remains
+## Terminal and platform differences
 
-Both suites are CI-free by owner policy and run locally:
+- **ConPTY output routing.** On some hosts a pseudoconsole attaches but
+  child output reaches the parent console instead of the expected pipe.
+  Compare the same program in an interactive console, inspect the child’s
+  standard handles and collect output from both streams when reporting
+  a problem. The `WindowsConptyNative` checks exercise this path.
 
-| Suite | Linux x86_64 | Linux aarch64 | Windows (MSVC) |
-|---|---|---|---|
-| Native (`ctest`) | 2207/2207 | green | 2222/2226 |
-| Python (`pytest`) | 3160+ passed | green | 3164 passed |
-| Acceptance packs | 20 green | 20 green | POSIX PTY packs skip |
-
-Windows notes, in the order you will meet them:
-
-- **The four remaining native failures are one family**: the
-  `WindowsConptyNative` tests. A standalone probe shows the
-  pseudoconsole attaches (its initialization sequences arrive on the
-  host pipe) but hosted child stdio reaches the parent console instead.
-  Machines with endpoint agents that hook `CreateProcess` (e.g. Avecto
-  Privilege Guard / `PGHook.dll`) are the prime suspect; re-check from an
-  interactive session without the broker before touching the backend.
 - **Allocation-failure injection is GCC/Clang-only**: throwing from a
   budget-exhausted `operator new` deadlocks the MSVC debug heap because
   MSVC allocates exception objects and unwinding state through `operator

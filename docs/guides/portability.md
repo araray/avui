@@ -85,23 +85,15 @@ Verified by `doctor` (the `paths.permissions` check) and the probe corpus:
 | No terminfo database | Discovery falls back to environment hints and the bundled profile database; a functional profile is always produced |
 | No ICU | The bundled Unicode data tables are the default in both runtimes (native `doctor` reports `unicode_data_source: "bundled"`; Python uses `unicodedataplus` 15.1); no ICU runtime is required |
 
-## Platform tiers and honest execution evidence
+## Choosing a host
 
-- **Linux (x86_64)** is the first-class verification host of this
-  repository; the degraded-profile probes in `tests/portability/` all pass
-  on Linux with the native runner (18/18 behavioral probes, 0 hung, wall-
-  clock budgets enforced per probe so the "never hang" contract is measured).
-- **Windows (x86_64)** — hosted execution is now verified: the full tree
-  builds on MSVC (VS 2026) and clang-cl against vcpkg, with the native
-  suite at 2222/2226 (the four remaining failures are one ConPTY family
-  with a documented environmental suspect) and the Python suite at
-  3164 passed on CPython 3.13. The [Windows development
-  guide](windows-development.md) records the verified setup, the porting
-  rules the tree follows (flock-faithful locks, Everyone-write DACL
-  audits, LF-locked artifacts), and the honest remainder.
-- **macOS** — out of V1 scope per ADR-0012 (owner decision): the POSIX
-  paths and tiered backend code remain, hosted conformance execution is
-  post-v1.
+- **Linux** supports native ANSI/VT and headless rendering. Use `doctor`
+  to inspect color depth and terminal capabilities before enabling a theme.
+- **Windows** supports MSVC and clang-cl with vcpkg. If an embedded
+  terminal launches but shows no output, compare with an interactive
+  console and check the [ConPTY notes](windows-development.md#terminal-and-platform-differences).
+- **macOS** has POSIX code paths but remains outside the verified v1
+  platform set. Check your target terminal before distributing a build.
 
 `avui-run reset-terminal` (native) is the explicit terminal-reset tool for a
 terminal left corrupted when even in-process restoration failed; run from a

@@ -7,30 +7,24 @@ Choose a runner, build it and inspect a committed frame. The
 for each control. For the reasoning behind the examples, follow the
 [architecture map](architecture.md) and the [CLI manual](cli.md).
 
-## What AVUI is
+## One document, two runners
 
-AVUI is a general-purpose terminal UI framework for rich, responsive,
-data-driven text applications, specified once
-([`docs/specs/`](../specs/)) and realized twice:
+The Python command `avui` and the native command `avui-run` both read
+`avui.app/v1` documents. Choose the language your application already
+uses. Python provides its own renderer and event loop integration. For
+C++ use `find_package(AVUI CONFIG)` with the [installed CMake targets](embedding-cpp.md).
 
-- **AVUI/C++** — an embeddable C++17 library plus a native declarative
-  runner executable, `avui-run`.
-- **AVUI/Python** — a Python package (import name `avui`) that is both an
-  embeddable library and a complete declarative CLI/runtime exposed as the
-  `avui` console script. It is a native implementation, not a wrapper around
-  the C++ runner.
+For either path, start in the repository root. A standard clone includes
+the examples and all the sources for the basic runners.
 
-The two realizations are kept at parity wherever the specification requires
-it. Public and release names are frozen by
-[`docs/decisions/ADR-0005-od01-package-release-naming.md`](../decisions/ADR-0005-od01-package-release-naming.md):
-project name **AVUI**, Python distribution/import/console script `avui`,
-C++ source package `avui-cpp`, CMake package `AVUI` (`find_package(AVUI
-CONFIG)`, exported namespace `AVUI::`), executables `avui-run` (runner) and
-the reserved `avui-reset`. Artifact versions remain literal `0.0.0` until
-release qualification; `avui version` / `avui-run version` report the
-version, the application-schema identifier (`avui.app/v1`), the profile
-matrix (`avui.profiles/v1`), the lint catalog (`avui.lints/v1`), and the ABI
-status (`not-published`).
+```sh
+git clone https://github.com/araray/avui.git
+cd avui
+```
+
+This preview reports `0.0.0` in source builds. Compare `avui version` and
+`avui-run version` to check their schema and capability versions. Keep the
+Git revision with any issue report.
 
 ## Choosing how to use AVUI
 
@@ -41,44 +35,30 @@ status (`not-published`).
 | To embed a terminal UI in a C++ application or tool, with no Python dependency | The `avui_core` / `avui_config` C++ libraries | `examples/cpp/headless_backend.cpp`, `examples/cpp/declarative_host.cpp` |
 | A declared layout with code-registered behaviors mixed in | Hybrid mode (declarative shell + code) | The Python `agent-repl` surfaces and the declarative host example |
 
-Practical rules of thumb:
-
-- Declarative documents can only *reference registered names* — widgets,
-  providers, commands, transforms — never embed arbitrary code. If your
-  application needs logic that is not expressible through providers,
-  models, bindings, and commands, write it against the library API (either
-  language) or extend the registry.
-- Both runtimes execute the same `avui.app/v1` documents, apply the same
-  ten-stage validation pipeline, and honor the same trust/profile/capability
-  rules, so a validated document runs under either runner.
-- Everything the runners do off-terminal (`validate`, `inspect`,
-  `explain-layout`, `doctor`, `config normalize`, `config migrate`) is
-  inert: it never starts providers, imports plugins, or acquires a
-  terminal.
+Use `validate`, `inspect` and `explain-layout` to study a document before
+starting providers. Check the selected profile and backend on each host.
+A dashboard can run a local program through a command provider. Read its
+arguments before granting trust. For custom behavior, register a command
+or provider in the embedding application.
 
 ## Installing AVUI/Python
 
-The package metadata declares Python 3.11+ (PEP 621, `requires-python
->=3.11`) with runtime dependencies `jsonschema`, `PyYAML`, and
-`unicodedataplus` (the exact Unicode 15.1 data shared with the C++
-generated tables).
-
-The PyPI distribution name is `avui` (ADR-0005). Until the first qualified
-release, install from a source checkout:
+Use Python 3.11 or newer. On a POSIX shell, run the following from the
+checkout. On Windows use `.venv\Scripts\Activate.ps1` in PowerShell.
 
 ```sh
-pip install ./python            # runtime install: library + `avui` CLI
-pip install -e "./python[dev]"  # development install: pytest, ruff, mypy
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install ./python
+avui validate examples/hello.yaml
+avui run examples/hello.yaml --render-once
 ```
 
-Optional feature extras exist per the packaging matrix
-(`pip install "./python[mcp]"`, `./python[ahp]`, `./python[http]`,
-`./python[devtools]`, `./python[compat]`). Each extra is the install-time
-gate for one optional
-surface; installing it never enables the feature at runtime by itself —
-declaration and consent gates still apply — and today the extras carry no
-additional third-party requirements because the gated surfaces are
-implemented on the standard library.
+Expect an initial greeting, a loading label and a Quit button. Remove
+`--render-once` for a live session, then press **Ctrl+X** to leave.
+If your host uses an [optional adapter](protocols.md), select its extra
+at installation, for example `python -m pip install "./python[mcp]"`.
+You still control provider and adapter permissions when running the app.
 
 Verify the install:
 
@@ -118,7 +98,7 @@ scripts/build.sh
 scripts/test.sh        # ctest + pytest
 ```
 
-Build options (`cmake -DL<OPTION>=<VALUE>`):
+Build options (`cmake -D<OPTION>=<VALUE>`):
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -139,17 +119,13 @@ acquisition:
 ```sh
 cmake -S . -B build-core -DCMAKE_BUILD_TYPE=Debug \
   -DAVUI_BUILD_TESTS=OFF -DAVUI_BUILD_EXAMPLES=OFF -DAVUI_BUILD_ANSI_VT=OFF
-cmake --build build-core -j
+cmake --build build-core --parallel 2
 ```
 
 With the ANSI/VT backend compiled out, `avui-run run` rejects an
 interactive launch with a typed environment error instead of starting
-half-configured. The retired `AVUI_ENABLE_CONFY` option is rejected
-explicitly (configure fails: AVUI's configuration pipeline is its own).
-The optional MCP/AHP control adapters are gated by `AVUI_BUILD_ADAPTERS`
-(OFF by default) — there is no `AVUI_ENABLE_MCP` option, and the
-protocol-neutral control contract does not advertise an unimplemented MCP
-link target.
+half-configured. Enable `AVUI_BUILD_ADAPTERS` for MCP/AHP support.
+The [protocol guide](protocols.md) explains the remaining runtime choices.
 
 ## First substantial application
 

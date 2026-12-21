@@ -195,7 +195,7 @@ with a healthy, owner-controlled directory:
 $ avui doctor --plugin-path ~/plugins
 [ok] plugins.hygiene: all configured plugin paths are hygienic
   details: {"paths":[{"directory":true,"exists":true,"group_or_world_writable":false,
-            "healthy":true,"path":"/home/araray/plugins","readable":true,"searchable":true}]}
+            "healthy":true,"path":"/home/example/plugins","readable":true,"searchable":true}]}
 ```
 
 and with no paths configured: `[not-configured] plugins.hygiene: no plugin

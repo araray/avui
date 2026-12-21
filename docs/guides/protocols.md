@@ -2,8 +2,8 @@
 
 [![Transport and control are separate](../assets/diagrams/protocol.svg)](../assets/diagrams/protocol.png)
 
-How the two agent protocols ride AVUI's protocol-neutral control plane.
-Use the shared AC-13 and AC-14 acceptance fixtures to check both implementations.
+MCP and AHP both use AVUI’s control plane. Choose the transport and
+permissions that fit your host before enabling an adapter.
 
 ## Enablement
 
@@ -13,9 +13,7 @@ capability profile (`avui.capability/v1`) reports the absence truthfully.
 On the Python side the `mcp`/`ahp` extras gate the imports with a
 structured `CapabilityError`.
 
-The default/core/local-disabled profiles never open a network listener —
-the AC-13 pack proves zero socket constructions and no adapter symbols in
-the core-only binary.
+The default, core and local-disabled profiles do not open a network listener.
 
 ## MCP (spec file 10 §11.4)
 

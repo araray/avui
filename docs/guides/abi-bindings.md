@@ -80,18 +80,15 @@ default build. A custom catalog directory can be specified through
 
 ## C# (`bindings/dotnet`)
 
-P/Invoke over the shared library staged by `scripts/build-native.sh`;
-`dotnet test` runs the suite (verified x86_64 by AC-16).
+Stage the shared library with `scripts/build-native.sh` before calling
+the P/Invoke wrappers. Run `dotnet test` to check the integration.
 
 ## Swift (`bindings/swift`)
 
-Implemented against the exact headers and manifest;
-compiler-verified on the owner host since the B07 closure (db9feee):
-Swift 6.1 builds the package, the 10-test XCTest suite passes, and the
-ARC headless example runs green through the AC-16 pack. (An earlier
-revision of this guide recorded the missing toolchain as a truthful
-absence — the AVUI-ABI-001 partial clause — which the owner's
-toolchain install closed.)
+The [Swift package](../../bindings/swift/Package.swift) exposes the
+`Avui` library and an `avui-headless` executable. Use Swift 6.1 and the
+staged native library. From `bindings/swift`, run `swift build` and then
+`swift run avui-headless` to exercise the wrapper.
 
 ## Out-of-process host
 

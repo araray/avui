@@ -26,3 +26,8 @@ local/
 # B06-Y3: regenerable local lock wheel cache (python/lock.toml records hashes)
 python/.lockfiles/
 install-r3/
+
+# Local planning and session notes
+/AGENTS_CONTEXT.md
+/docs/swarm_plan.md
+/re

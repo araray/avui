@@ -58,7 +58,7 @@ extended 79-path gate, and the common `avui.error/v1` error contract is
 implemented in both runtimes over the shared corpus
 `tests/errors/avui_error_v1.json`. The broad DAT, OBS, I18N, TEST, CPP, PORT,
 SEC, and MAINT ranges still contain materially different per-ID states and
-remain candidates for later per-ID splits; see `docs/swarm_plan.md`.
+remain candidates for later per-ID splits; see the [implementation records](release-journal.md).
 
 Latest reconciliation: all restored chapters are included in the matrix and a
 fresh normative-table audit confirms 670 allocated requirements — 669 restored
@@ -479,8 +479,7 @@ from those delivered surfaces when reviewing the grouped rows.
    [ADR-0012](decisions/ADR-0012-v1-ci-and-platform-scope.md) records
    the v1 CI and platform scope.
 
-The detailed milestone-by-milestone handoff and exact recent test evidence live
-in [`AGENTS_CONTEXT.md`](../AGENTS_CONTEXT.md).
+For dated results, see the [release journal](release-journal.md).
 
 
 ## DESIGN-proposed remainder (post-R7 reconciliation)

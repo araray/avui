@@ -2,10 +2,10 @@
 
 [![A transcript with a live draft](../assets/diagrams/agent.svg)](../assets/diagrams/agent.png)
 
-The agent-profile widget set and the session/approval machinery. The
-reference applications under `examples/reference/` (R3 set) demonstrate
-every surface below headlessly with deterministic fake agents — no
-credentials, no network.
+See [Wairu NEXT](https://x-y.dev/projects/wairu/next/) for a working
+console with four views. The [reference applications](../../examples/reference/)
+use simulated agents so you can explore transcripts, approvals and
+session changes offline without a provider account.
 
 ## The widget set (`avui.widgets`)
 
@@ -71,9 +71,9 @@ so harness tests are deterministic and wall-clock free.
 Destructive tool calls park on `consent.required` with the approval
 address; the audit chain correlates `transcriptBlockId`/`toolCallId`
 with payload digests and redacted argument paths. One trace ID
-reconstructs the full decision sequence. See the AC-12 pack for the
-worked matrix (approve/deny/timeout/remembered/revoke) — all asserted
-through the public surfaces.
+reconstructs the full decision sequence. Exercise approvals, denials, timeouts and
+revocation separately. A remembered decision should apply only to the
+request scope for which it was granted.
 
 ## The reference applications
 
