@@ -79,3 +79,23 @@ records results from particular builds. Repeat a check on your own host
 before relying on a historical platform result. The
 [naming decision](docs/decisions/ADR-0005-od01-package-release-naming.md)
 explains the source version and qualification process.
+
+## Build the preview downloads
+
+From a clean checkout, use the preview tag and an empty output directory
+outside the repository. For example, with `OUT` pointing at that directory,
+run the following commands.
+
+```sh
+python examples/components/build_manual.py --check
+python scripts/preview_kit.py v1.0.0-rc.1 "$OUT"
+(cd "$OUT" && sha256sum -c SHA256SUMS)
+```
+
+Extract the ZIP and open `docs/reference/components.html` locally. Check
+search, switch languages, open a YAML file and validate the extracted
+`examples/hello.yaml`. The book uses local media and links to the tag
+for further reading. The PDFs contain the printable reference card and
+Trama identity. The kit contains no binary package and makes no registry
+upload. Use the [release journal](docs/release-journal.md) to review the
+separate qualification requirements for a distribution.
