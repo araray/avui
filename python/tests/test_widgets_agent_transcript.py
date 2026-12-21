@@ -776,4 +776,3 @@ def test_header_parts_apply_only_to_projected_lines_and_follow_eviction() -> Non
     assert view._line_paint(0)[1][0].fg == red
     assert view._line_paint(1)[1][0] == Style()
     assert view._line_paint(2)[1][0] == Style()
-

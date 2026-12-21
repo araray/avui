@@ -118,3 +118,19 @@ Apply the compiled result with `app.set_theme(result.theme)`. The header uses it
 
 An agent harness often creates an inspector with an existing selection. With the Python `ListView`, `TreeView` and `Table` you can load the model, select the intended row or child and mount the widget. Automatic cursor scrolling waits for a nonzero viewport. Previously a list that would have fit completely could start on its third row after preselection. The first actual arrangement now keeps the earlier rows in view when they fit. Later resizes still bring the cursor into view. Keep a stable item key in the host when the underlying results can reorder.
 
+## Keep an overview aligned with a task graph
+
+When a summary and an `AgentGraph` share a cursor, make the graph the
+focus owner. Project visible members by stable task ID. Invalidate the
+summary when its selection or data changes, including while motion is
+off. A partial commit can reach one view before another. The
+[frame pipeline](architecture.md#5-trace-paint-commit-and-repair) retains
+the exact delivered cells so a second invalidation can catch up.
+
+The [Wairu NEXT operator walkthrough](https://github.com/araray/wairu/blob/feature/wairu-next-four-views/docs/guides/next-views.md)
+shows a working example. Follow the selected member across the progress
+grid, the graph and the bird margin. Notice how a previous attempt under
+a worker stays available for inspection without adding another worker to
+the total. The [screen authoring guide](https://github.com/araray/wairu/blob/feature/wairu-next-four-views/docs/guides/next-theme-authoring.md)
+describes how the same workspace keeps a pending approval across a view
+change.
