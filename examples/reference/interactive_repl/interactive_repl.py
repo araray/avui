@@ -46,6 +46,7 @@ from avui.commands import (
     ArgField,
     ArgKind,
     CommandContext,
+    CommandExposure,
     CommandRegistry,
     CommandResult,
     CommandStatus,
@@ -324,7 +325,8 @@ class Repl:
             disabled_reason,
         ) in registrations:
             self.commands.register_command(
-                command_id, title, schema, capabilities=capabilities
+                command_id, title, schema, exposure=CommandExposure.safe(),
+                capabilities=capabilities,
             )
             self.commands.add_handler(
                 command_id,
