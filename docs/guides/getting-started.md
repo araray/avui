@@ -14,7 +14,12 @@ The Python command `avui` and the native command `avui-run` both read
 uses. Python provides its own renderer and event loop integration. For
 C++ use `find_package(AVUI CONFIG)` with the [installed CMake targets](embedding-cpp.md).
 
-For either path, start in the repository root. A standard clone includes
+For Python alone, install [AVUI from PyPI](https://pypi.org/project/avui/1.0.0rc1/)
+in an active virtual environment using `python -m pip install "avui==1.0.0rc1"`.
+Download [hello.yaml](https://raw.githubusercontent.com/araray/avui/v1.0.0-rc.1/examples/hello.yaml)
+and run `avui run hello.yaml --render-once` in its directory.
+
+For the full examples below, start in the repository root. A standard clone includes
 the examples and all the sources for the basic runners.
 
 ```sh

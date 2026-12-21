@@ -99,3 +99,28 @@ for further reading. The PDFs contain the printable reference card and
 Trama identity. The kit contains no binary package and makes no registry
 upload. Use the [release journal](docs/release-journal.md) to review the
 separate qualification requirements for a distribution.
+
+## Build the Python release candidate
+
+`scripts/build_pypi_preview.py` reads the tagged Python sources with
+`git archive`. The build uses the packaging script and PyPI description
+from the current checkout. It stamps the PEP 440 version and matching
+API manifest, SPDX record and build identity in temporary storage.
+The checkout keeps its development version.
+
+Use Python 3.11+ in an isolated packaging environment. Set `OUT` to an
+empty directory outside the checkout. These commands build the source
+distribution and then the wheel from that archive, without publishing.
+
+```sh
+python -m pip install build "setuptools>=77.0.3" wheel twine
+python scripts/build_pypi_preview.py v1.0.0-rc.1 "$OUT"
+```
+
+The script runs `twine check --strict` on both files. Compare two builds,
+verify the installed license and run `avui version --format json` in a
+clean environment. Check that the package version matches the tag and
+the build identity is present. Run the example in the package description
+before submitting the files. After publication, compare both SHA-256
+digests with the index and test both installation paths with a fresh
+environment for each.

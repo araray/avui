@@ -31,7 +31,20 @@ across four views, then follow the [agent integration guide](docs/guides/agent-h
 
 ## Quick start
 
-Use Python 3.11+ in a virtual environment. Start from a fresh checkout.
+Install the [Python release candidate](https://pypi.org/project/avui/1.0.0rc1/)
+in a Python 3.11+ virtual environment. The package includes the `avui` command.
+
+```sh
+python -m pip install "avui==1.0.0rc1"
+avui version
+```
+
+[Download hello.yaml](https://raw.githubusercontent.com/araray/avui/v1.0.0-rc.1/examples/hello.yaml)
+and run `avui run hello.yaml --render-once` in the download directory.
+
+### Run the examples from source
+
+For the complete gallery and the C++ runner, start from a fresh checkout.
 The examples assume a POSIX shell. Windows users can follow the
 [Windows build guide](docs/guides/windows-development.md).
 
@@ -159,8 +172,8 @@ shows how to match text, numbers and missing fields.
 The [Trama source preview](https://github.com/araray/avui/releases/tag/v1.0.0-rc.1)
 includes printable references and an [offline component book](https://github.com/araray/avui/releases/download/v1.0.0-rc.1/avui-v1.0.0-rc.1-examples.zip).
 Extract the ZIP and open `docs/reference/components.html` to browse all
-35 controls and try the 42 bundled YAML screens. A build from
-source reports `0.0.0` until the first qualified distribution. Record the
+35 controls and try the 42 bundled YAML screens. The PyPI package reports
+`1.0.0rc1`. A local source build reports `0.0.0`. Record the
 Git tag or commit alongside `avui version` when reporting a problem.
 
 ## License

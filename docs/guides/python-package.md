@@ -2,8 +2,10 @@
 
 [![Python application ownership](../assets/diagrams/python.svg)](../assets/diagrams/python.png)
 
-Install the library and command-line runner from the repository root
-with `python -m pip install ./python`. The [API index](../reference/api-python.md)
+Use `python -m pip install "avui==1.0.0rc1"` in a virtual environment
+to install the [PyPI candidate](https://pypi.org/project/avui/1.0.0rc1/).
+Run `avui version` to confirm the installation. To work on a local
+checkout use `python -m pip install ./python` from the repository root. The [API index](../reference/api-python.md)
 lists exports and their stability. Python 3.11–3.14 are listed in the
 package metadata. The Unicode data version is fixed so that C++ and Python
 can agree on cell widths.
