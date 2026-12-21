@@ -26,6 +26,7 @@ from avui.data import (
     streaming_buffer,
 )
 from avui.errors import ArgumentError
+from avui.render import Style
 from avui.text import grapheme_count, graphemes, sanitize
 from avui.widget import (
     InvalidationClass,
@@ -1446,6 +1447,7 @@ class AgentTranscript(TextView):
             ),
         )
         self._header_lines: dict[int, int] = {}
+        self._header_parts: dict[int, tuple[TranscriptRole, TranscriptStatus]] = {}
         self._speaker_labels: dict[int, str] = {}
         self._speaker_label_counts: dict[str, int] = {}
         self._duplicate_speaker_labels: set[str] = set()
@@ -1636,11 +1638,30 @@ class AgentTranscript(TextView):
         if count < 2:
             self._duplicate_speaker_labels.discard(label)
 
+    def _line_base_style(self, line_id: int) -> Style:
+        # Only generated header lines have metadata. Message content cannot
+        # masquerade as a header by repeating the textual prefix.
+        parts = self._header_parts.get(line_id)
+        base = super()._line_base_style(line_id)
+        if parts is None:
+            return base
+        role, status = parts
+        speaker = self.resolved_part_style(f"role-{role.value}")
+        state = self.resolved_part_style(f"status-{status.value.lower()}")
+        # Resolved parts include defaults. Inherit the speaker color when
+        # the status changes only weight, or has no rule at all.
+        return Style(
+            state.fg if state.fg != base.fg else speaker.fg,
+            state.bg if state.bg != base.bg else speaker.bg,
+            speaker.attrs | state.attrs,
+        )
+
     def _append_projection(self, block: TranscriptBlock) -> None:
         if self._header_lines or not self.buffer.empty:
             self.buffer.append_bytes("\n")
         header = self.buffer.back.id
         self._header_lines[block.id] = header
+        self._header_parts[header] = (block.role, block.status)
         if block.speaker is not None:
             self._note_speaker_label(block.id, block.speaker.label)
         self.buffer.append_bytes(self._render_header(block))
@@ -1649,6 +1670,7 @@ class AgentTranscript(TextView):
 
     def _rebuild_projection(self) -> None:
         self._header_lines.clear()
+        self._header_parts.clear()
         self._speaker_labels.clear()
         self._speaker_label_counts.clear()
         self._duplicate_speaker_labels.clear()
@@ -1665,6 +1687,7 @@ class AgentTranscript(TextView):
         if index is None:
             self._rebuild_projection()
             return
+        self._header_parts[line_id] = (selected.role, selected.status)
         self.buffer.replace(
             TextBufferPoint(line_id, 0),
             TextBufferPoint(line_id, grapheme_count(self.buffer.plain_line(index))),
@@ -1705,7 +1728,9 @@ class AgentTranscript(TextView):
 
     def _apply_evictions(self, evicted: tuple[int, ...]) -> None:
         for block_id in evicted:
-            self._header_lines.pop(block_id, None)
+            removed = self._header_lines.pop(block_id, None)
+            if removed is not None:
+                self._header_parts.pop(removed, None)
             self._forget_speaker_label(block_id)
         if not evicted or self._model.empty:
             return
@@ -1716,6 +1741,7 @@ class AgentTranscript(TextView):
                 self.buffer.consume_front_lines(index)
                 return
         self._header_lines.clear()
+        self._header_parts.clear()
         self.buffer.set_text("")
 
     def _note_model_change(self, change: TranscriptChange) -> None:

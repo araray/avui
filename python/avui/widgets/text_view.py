@@ -1548,9 +1548,13 @@ class TextView(DataWidget):
             row.row.grapheme_end,
         )
 
+    def _line_base_style(self, line_id: int) -> Style:
+        """Allow a projection to style a line before highlighting and selection."""
+        return self.resolved_style()
+
     def _line_paint(self, line_index: int) -> tuple[tuple[str, ...], list[Style]]:
         source = self._buffer.line(line_index)
-        base = self.resolved_style()
+        base = self._line_base_style(source.id)
         decoration = self._line_decorations.get(source.id)
         if decoration is not None:
             base = base.merge(self.resolved_part_style(f"line-{decoration.line_class}"))

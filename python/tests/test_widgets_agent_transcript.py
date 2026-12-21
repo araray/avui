@@ -745,3 +745,35 @@ def test_model_inspect_reports_speaker_records() -> None:
         "generation": 9,
     }
     assert model.inspect()["blocks"][1]["speaker"] is None
+
+
+def test_header_parts_apply_only_to_projected_lines_and_follow_eviction() -> None:
+    from avui.render import Attr, Color, Style
+
+    blue = Color.rgb(10, 80, 255)
+    red = Color.rgb(220, 20, 12)
+
+    class ThemedTranscript(AgentTranscript):
+        def resolved_part_style(self, part: str) -> Style:
+            return {
+                "role-assistant": Style(fg=blue),
+                "status-streaming": Style(attrs=Attr.BOLD),
+                "status-failed": Style(fg=red),
+            }.get(part, Style())
+
+    model = AgentTranscriptModel(AgentTranscriptConfig(capacity=2))
+    view = ThemedTranscript(WidgetConfig("transcript"), model)
+    model.append_block(TranscriptRole.USER, "hello", 1000)
+    turn = model.append_block(
+        TranscriptRole.ASSISTANT, "[3] assistant [FAILED]", 1100, TranscriptStatus.STREAMING
+    )
+    assert view._line_paint(2)[1][0] == Style(fg=blue, attrs=Attr.BOLD)
+    assert view._line_paint(3)[1][0] == Style()
+    assert model.set_status(turn, TranscriptStatus.FAILED)
+    assert view._line_paint(2)[1][0].fg == red
+    model.append_block(TranscriptRole.USER, "next", 1200)
+    assert len(view._header_parts) == 2
+    assert view._line_paint(0)[1][0].fg == red
+    assert view._line_paint(1)[1][0] == Style()
+    assert view._line_paint(2)[1][0] == Style()
+

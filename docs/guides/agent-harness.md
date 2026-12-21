@@ -93,3 +93,23 @@ test.
 
 - `docs/reference/api-python.md` — classified signatures for every widget
 - `docs/guides/security.md` — grants/consent/redaction in depth
+
+## Color the speaker and distinguish failed replies in Python
+
+A projected `AgentTranscript` header takes its color from the block's role and status. Use an `agent-transcript` class rule with parts such as `role-user`, `role-assistant`, `role-tool` and `role-system`. A status part changes the fields that differ from the base style. Attributes combine. For example, the following rule gives a streaming assistant the speaker's blue and the status weight. After failure the header turns red.
+
+```python
+from avui.render import Attr, Color
+from avui.style import ClassRule, ColorRef, StylePatch, Theme, compile_theme
+
+rule = ClassRule("agent-transcript", parts=(
+    ("role-assistant", StylePatch(fg=ColorRef(color=Color.rgb(65, 185, 255)))),
+    ("status-streaming", StylePatch(attrs=Attr.BOLD)),
+    ("status-failed", StylePatch(fg=ColorRef(color=Color.rgb(255, 128, 115)))),
+))
+result = compile_theme(Theme(name="review", version="1", class_rules=[rule]))
+assert result.theme is not None
+```
+
+Apply the compiled result with `app.set_theme(result.theme)`. The header uses its projected line ID. A message containing a line that looks like a header remains message text. Explicit line decorations, highlighting, search and selection follow the ordinary `TextView` paint order. The projection forgets old header styles on eviction or reset. This behavior is specific to the Python widget.
+
