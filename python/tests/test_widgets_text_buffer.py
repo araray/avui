@@ -347,6 +347,25 @@ def test_grapheme_replacement_preserves_every_unaffected_identity() -> None:
     assert buffer.line(2) == third
 
 
+def test_line_lookup_is_current_during_every_replace_notification() -> None:
+    buffer = TextBuffer()
+    buffer.set_text("zero\none\ntwo\nthree\nfour")
+    tail = buffer.line(4).id
+    positions = []
+
+    def look_up_tail(change: TextBufferChange) -> None:
+        positions.append(buffer.find_line(tail))
+
+    buffer.add_observer(look_up_tail)
+    buffer.replace(
+        TextBufferPoint(buffer.line(0).id, 0),
+        TextBufferPoint(buffer.line(3).id, 1),
+        "a\nb\nc",
+    )
+    assert positions == [3, 2, 1, 1, 2, 3]
+    assert buffer.find_line(tail) == 3
+
+
 def test_multiline_replacement_reports_stable_structural_changes() -> None:
     buffer = TextBuffer()
     buffer.set_text("zero\none\ntwo\nthree")

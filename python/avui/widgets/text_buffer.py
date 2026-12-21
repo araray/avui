@@ -629,12 +629,13 @@ class TextBuffer:
 
         erased_begin = begin_index + 1
         erased_count = end_index - begin_index
-        if erased_count > 0 or len(replacement) > 1:
-            self._line_index_valid = False
+        # Observers may rebuild the index inside any notification. Every
+        # subsequent structural change must invalidate it again.
         for _ in range(erased_count):
             erased_id = self._lines[erased_begin].id
             del self._lines[erased_begin]
             del self._line_byte_lengths[erased_id]
+            self._line_index_valid = False
             self._bump_revision()
             self._notify(
                 TextBufferChange(
@@ -695,6 +696,7 @@ class TextBuffer:
             self._lines.insert(
                 insert_index, TextLine(line_id, 1, bounded, truncated)
             )
+            self._line_index_valid = False
             self._line_byte_lengths[line_id] = len(bounded.encode("utf-8"))
             self._bump_revision()
             self._notify(
