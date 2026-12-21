@@ -396,6 +396,28 @@ def test_damage_accumulates_and_fps_deadline_is_exact() -> None:
     assert backend.commits_succeeded == 2
 
 
+def test_split_damage_publishes_only_cells_sent_to_the_backend() -> None:
+    _, backend, pipeline = fixture()
+    node = TextNode("aa")
+    pipeline.mount("node", node)
+    assert pipeline.render_frame_now() is not None
+    frames: list[DisplayList] = []
+    pipeline.set_frame_observer(frames.append)
+
+    # A second widget can observe the same state before it gets invalidated.
+    node.text = "bb"
+    pipeline.invalidate(Rect.from_xywh(0, 0, 1, 1))
+    frame = pipeline.render_frame_now()
+    assert frame is not None
+    assert backend.plain_text().startswith("ba")
+    expected = display_list_from_canvas(backend.committed_canvas)
+    assert frames == [replace(expected, seq=frame.seq, epoch=frame.epoch)]
+
+    pipeline.invalidate(Rect.from_xywh(1, 0, 1, 1))
+    assert pipeline.render_frame_now() is not None
+    assert backend.plain_text().startswith("bb")
+
+
 def test_recoverable_commit_retries_against_last_successful_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

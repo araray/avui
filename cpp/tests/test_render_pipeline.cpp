@@ -158,6 +158,33 @@ TEST(RenderPipeline, DiffCommitEqualsDirectRedraw) {
     EXPECT_EQ(f.backend.committed_canvas(), direct);
 }
 
+TEST(RenderPipeline, SplitDamagePublishesOnlyCellsSentToTheBackend) {
+    Fixture f;
+    auto* node = new TextNode("aa", Point{0, 0});
+    f.pipeline.mount("main/label", std::unique_ptr<Paintable>(node));
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    std::vector<DisplayList> frames;
+    f.pipeline.set_frame_observer(
+        [&](const DisplayList& frame) { frames.push_back(frame); });
+
+    node->set_text("bb");
+    f.clock.advance_ms(50);
+    f.pipeline.invalidate(Rect{0, 0, 1, 1});
+    const auto first = f.pipeline.render_frame();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(f.backend.plain_text().substr(0, 2), "ba");
+    auto expected = display_list_from_canvas(f.backend.committed_canvas());
+    expected.seq = first->seq;
+    expected.epoch = first->epoch;
+    ASSERT_EQ(frames.size(), 1u);
+    EXPECT_EQ(frames.front().serialize(), expected.serialize());
+
+    f.clock.advance_ms(50);
+    f.pipeline.invalidate(Rect{1, 0, 1, 1});
+    ASSERT_TRUE(f.pipeline.render_frame().has_value());
+    EXPECT_EQ(f.backend.plain_text().substr(0, 2), "bb");
+}
+
 TEST(RenderPipeline, FailedCommitKeepsDiffBase) {
     std::vector<DisplayList> published;
     Fixture f;

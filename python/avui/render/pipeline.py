@@ -18,7 +18,7 @@ from avui.layout.node import InvalidationCause, LayoutContext, LayoutNode
 
 from .canvas import Canvas, Painter, PainterMode
 from .damage import DamageSet
-from .diff import DiffTransaction, diff_frames
+from .diff import DiffTransaction, apply_transaction, diff_frames
 from .display_list import Cursor, DisplayList, display_list_from_canvas
 from .style import Attr, Style
 
@@ -731,7 +731,14 @@ class FramePipeline:
         # Stage 10: metrics and successful-frame publication.
         metrics_started = self._clock.now_ms
         if committed:
-            self._committed = next_canvas
+            # Other widgets may already paint the new state of a shared
+            # model. Only the diff within this frame's damage reached the
+            # backend. Keep the rest of the base for later invalidations.
+            if frame_damage.full:
+                self._committed = next_canvas
+            else:
+                apply_transaction(base, transaction)
+                self._committed = base
             self._full_repair_pending = False
             self._last_commit_ms = self._clock.now_ms
             self._frames_committed += 1
@@ -740,7 +747,7 @@ class FramePipeline:
                 # The backend consumes the diff directly. Only a successful
                 # frame with an observer needs a full display list.
                 frame = replace(
-                    display_list_from_canvas(next_canvas),
+                    display_list_from_canvas(self._committed),
                     seq=seq,
                     epoch=epoch,
                     cursor=cursor,

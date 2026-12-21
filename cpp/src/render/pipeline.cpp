@@ -545,7 +545,16 @@ std::optional<FrameMetrics> FramePipeline::run_pipeline() {
     if (committed) {
         // The committed canvas advances only after the backend reports a
         // successful commit (AVUI-REN-012).
-        committed_ = std::move(next);
+        // An undamaged sibling may already paint the next model state.
+        // Keep its previous cells until the backend receives those writes.
+        if (frame_damage.full()) {
+            committed_ = std::move(next);
+        } else {
+            if (!committed_) {
+                committed_.emplace(viewport_);
+            }
+            apply_transaction(*committed_, tx);
+        }
         full_repair_pending_ = false;
         last_commit_ms_ = clock_.now_ms();
         ++frames_committed_;
