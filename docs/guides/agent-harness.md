@@ -127,10 +127,10 @@ off. A partial commit can reach one view before another. The
 [frame pipeline](architecture.md#5-trace-paint-commit-and-repair) retains
 the exact delivered cells so a second invalidation can catch up.
 
-The [Wairu NEXT operator walkthrough](https://github.com/araray/wairu/blob/feature/wairu-next-four-views/docs/guides/next-views.md)
+The [Wairu NEXT operator walkthrough](https://github.com/araray/wairu/blob/main/docs/guides/next-views.md)
 shows a working example. Follow the selected member across the progress
 grid, the graph and the bird margin. Notice how a previous attempt under
 a worker stays available for inspection without adding another worker to
-the total. The [screen authoring guide](https://github.com/araray/wairu/blob/feature/wairu-next-four-views/docs/guides/next-theme-authoring.md)
+the total. The [screen authoring guide](https://github.com/araray/wairu/blob/main/docs/guides/next-theme-authoring.md)
 describes how the same workspace keeps a pending approval across a view
 change.
