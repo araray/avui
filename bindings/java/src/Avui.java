@@ -54,7 +54,8 @@ public final class Avui {
     public static final int CALLBACK_THREAD_CALLING = 1;
 
     private static final String LIBRARY = System.getProperty("avui.native",
-        "/media/araray/kilgharrah/repos/avui/bindings/.native/libavui_c.so");
+        java.nio.file.Path.of("bindings", ".native", System.mapLibraryName("avui_c"))
+            .toAbsolutePath().toString());
 
     /* --- library, linker, and the process-lifetime arena --- */
     private static final Arena ARENA = Arena.ofShared();

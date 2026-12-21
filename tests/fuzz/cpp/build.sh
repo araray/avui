@@ -3,10 +3,10 @@
 #
 # g++ has no libFuzzer runtime, so the harness is the deterministic
 # seeded-loop driver in fuzz_harness.cpp, compiled with ASan+UBSan and
-# linked against the read-only B05 integration build plus worktree headers.
+# linked against the local build and headers.
 #
 # Environment:
-#   AVUI_LIB_DIR   static libs dir (default /av/data/swarm/avui/B05/int/build/cpp)
+#   AVUI_LIB_DIR   static libs dir (default build/cpp under the repository root)
 #   AVUI_ASAN      1 (default) to build with ASan+UBSan; 0 to skip sanitizers
 #                  (adds a 2 GiB address-space rlimit to the harness run)
 #
@@ -15,7 +15,8 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-lib_dir="${AVUI_LIB_DIR:-/av/data/swarm/avui/B05/int/build/cpp}"
+repo="$(cd "$here/../../.." && pwd)"
+lib_dir="${AVUI_LIB_DIR:-$repo/build/cpp}"
 out="${1:-$here/build/avui_fuzz}"
 
 flags=(-std=c++17 -O1 -g -fno-omit-frame-pointer -Wall -Wextra)

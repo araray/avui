@@ -895,11 +895,6 @@ def main() -> int:
     default_runner = worktree / "build" / "cpp" / "avui-run"
     runner_path = Path(args.runner) if args.runner else default_runner
     if not runner_path.exists():
-        # Fall back to a read-only prebuilt runner from the B05 worktree.
-        b05 = Path("/av/data/swarm/avui/B05/int/build/cpp/avui-run")
-        if b05.exists():
-            runner_path = b05
-    if not runner_path.exists():
         print(f"avui-run not found at {runner_path}", file=sys.stderr)
         return 2
 

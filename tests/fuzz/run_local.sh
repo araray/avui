@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Bounded local fuzz runs for B06 Q2 (no CI): C++ (ASan+UBSan harness
-# linked against the B05 integration build) and Python (pure runner over
+# linked against the local build) and Python (pure runner over
 # the avui package). Every target runs against the committed seed corpus
 # with a wall-clock budget; findings land under tests/fuzz/artifacts/
 # (gitignored) and each target's exit code is reported.
 #
 # Environment:
-#   AVUI_LIB_DIR    B05 static libs (default /av/data/swarm/avui/B05/int/build/cpp)
-#   PY              Python interpreter (default /av/avalon/builds/pyenv/shims/python)
+#   AVUI_LIB_DIR    static libraries (default build/cpp under the repository root)
+#   PY              Python interpreter (default python3)
 #   ITERATIONS      per-target iteration cap (default 3000)
 #   TIME_BUDGET     per-target wall-clock budget in seconds (default 120)
 #   TARGETS         space-separated subset of targets (default: all)
@@ -17,8 +17,8 @@ set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-lib_dir="${AVUI_LIB_DIR:-/av/data/swarm/avui/B05/int/build/cpp}"
-py="${PY:-/av/avalon/builds/pyenv/shims/python}"
+lib_dir="${AVUI_LIB_DIR:-$repo/build/cpp}"
+py="${PY:-python3}"
 iterations="${ITERATIONS:-3000}"
 budget="${TIME_BUDGET:-120}"
 artifacts="$here/artifacts"
