@@ -214,6 +214,18 @@ different things. At commit the pipeline can clear for repair, writes
 changed runs at absolute positions, sets or hides the cursor, applies a
 title when present and asks the backend to commit.
 
+A shared model can change two widgets before both rectangles have been
+invalidated. Imagine a task tree and a summary, each initially showing
+`a`. Both now paint `b`. The tree receives damage first. The backend and
+frame observer must agree on `ba` until the summary receives damage and
+the second commit changes it to `bb`. C++ and Python apply the successful
+transaction to the previous canvas for partial frames. A full redraw can
+replace it outright. Invalidate each dependent widget when its visible
+state changes, including when motion is disabled. The
+[Python](../../python/tests/test_render_pipeline.py) and
+[native](../../cpp/tests/test_render_pipeline.cpp) split-damage tests
+exercise both commits.
+
 [![Replacing a wide cluster requires both terminal cells to be repaired](../assets/diagrams/cells.svg)](../assets/diagrams/cells.png)
 
 One visible grapheme can occupy two cells. Replacing it with a narrow letter
