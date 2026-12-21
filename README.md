@@ -90,6 +90,12 @@ must outlive a terminal session.
 its controls with three Bash programs. Inspect the file before granting
 trust. Use the installed CLI or substitute `build/cpp/avui-run`.
 
+If your checkout allows group writes, AVUI can report
+`AVC-SECURITY-FILE-PERMISSION`. On a copy you own, run
+`chmod go-w examples/declarative/farol.yaml` and review the file
+again before starting its collectors. See [file permissions](docs/guides/troubleshooting.md)
+for details.
+
 ```sh
 avui explain-layout examples/declarative/farol.yaml --widget '.meter'
 avui run examples/declarative/farol.yaml --trust trusted --theme sul --colors truecolor --no-persist
@@ -150,8 +156,10 @@ shows how to match text, numbers and missing fields.
 
 ## Release status
 
-This is a source preview. Use [GitHub releases](https://github.com/araray/avui/releases)
-to choose a snapshot and download the companion examples. A build from
+The [Trama source preview](https://github.com/araray/avui/releases/tag/v1.0.0-rc.1)
+includes printable references and an [offline component book](https://github.com/araray/avui/releases/download/v1.0.0-rc.1/avui-v1.0.0-rc.1-examples.zip).
+Extract the ZIP and open `docs/reference/components.html` to browse all
+35 controls and try the 42 bundled YAML screens. A build from
 source reports `0.0.0` until the first qualified distribution. Record the
 Git tag or commit alongside `avui version` when reporting a problem.
 
